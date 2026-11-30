@@ -310,6 +310,14 @@ body:not(.debug) .d{display:none!important}
 .xbtn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
 /* stove (or controller) unreachable: data is old, controls do nothing */
 .card.dim{opacity:.45;filter:grayscale(1);pointer-events:none;user-select:none;transition:opacity .2s}
+/* grey because the stove does not answer: only the title, at the end, in the normal grid */
+.card.fold{order:1;align-self:start;padding:10px 16px}
+.card.fold.wide{grid-column:auto}
+.card.fold > :not(h2){display:none !important}
+.card.fold h2{margin:0;white-space:nowrap}
+.card.fold [data-help]{display:none}
+.card.fold h2 > :not(:first-child){display:none}
+.card.fold h2::after{content:attr(data-fold);text-transform:none;letter-spacing:0;font-weight:400;font-size:12px}
 /* parameter tables (debug) */
 .hypwrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
 .hyp{width:100%;border-collapse:collapse;font-size:13px}
@@ -969,7 +977,7 @@ const I18N = {
     nextOn:"Next: {0} turns the stove on at {1} ({2})", nextOff:"Next: {0} turns the stove off at {1} ({2})", noTimers:"No timers active", today:"today", tomorrow:"tomorrow",
     device:"Device", apiDocs:"API docs", devicePage:"Device page", restart:"Restart", confirmRestart:"Restart the OpenPelletBridge controller?", restarting:"Restarting… the page reconnects automatically",
     turnOn:"Turn on", turnOff:"Turn off", confirmOff:"Turn the stove off?", powerOnSent:"Power on sent", powerOffSent:"Power off sent",
-    failed:"{0} failed: {1}", updated:"Updated {0}", offline:"Offline", waiting:"Waiting for stove data…", stale:"Stove data {0} s old",
+    failed:"{0} failed: {1}", updated:"Updated {0}", offline:"Offline", foldNoStove:"no answer from the stove", waiting:"Waiting for stove data…", stale:"Stove data {0} s old",
     stoveOk:"Stove serial OK", stoveNoAnswer:"Stove serial: no answer", stoveUnknown:"Stove serial ?", connCtlTitle:"Controller: connection of this page with the OpenPelletBridge controller",
     connStoveTitle:"Stove: serial connection of the controller with the stove",
     roomSrc:"Room ({0})", srcRemote:"remote", srcStove:"stove", srcLabel:"Temperature source", srcRemoteLong:"Remote control sensor", srcStoveLong:"Stove sensor", unknown:"Unknown",
@@ -1170,7 +1178,7 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     nextOn:"Volgende: {0} zet de kachel aan om {1} ({2})", nextOff:"Volgende: {0} zet de kachel uit om {1} ({2})", noTimers:"Geen timers actief", today:"vandaag", tomorrow:"morgen",
     device:"Toestel", apiDocs:"API-documentatie", devicePage:"Toestelpagina", restart:"Herstarten", confirmRestart:"De OpenPelletBridge-controller herstarten?", restarting:"Herstarten… de pagina maakt vanzelf opnieuw verbinding",
     turnOn:"Aanzetten", turnOff:"Uitzetten", confirmOff:"De kachel uitzetten?", powerOnSent:"Aanzetten verstuurd", powerOffSent:"Uitzetten verstuurd",
-    failed:"{0} mislukt: {1}", updated:"Bijgewerkt {0}", offline:"Offline", waiting:"Wachten op gegevens van de kachel…", stale:"Gegevens {0} s oud",
+    failed:"{0} mislukt: {1}", updated:"Bijgewerkt {0}", offline:"Offline", foldNoStove:"geen antwoord van de kachel", waiting:"Wachten op gegevens van de kachel…", stale:"Gegevens {0} s oud",
     stoveOk:"Kachel serieel OK", stoveNoAnswer:"Kachel serieel: geen antwoord", stoveUnknown:"Kachel serieel ?", connCtlTitle:"Controller: verbinding van deze pagina met de OpenPelletBridge-controller",
     connStoveTitle:"Kachel: seriële verbinding van de controller met de kachel",
     roomSrc:"Kamer ({0})", srcRemote:"afstandsbed.", srcStove:"kachel", srcLabel:"Temperatuurbron", srcRemoteLong:"Sensor afstandsbediening", srcStoveLong:"Sensor kachel", unknown:"Onbekend",
@@ -3922,11 +3930,17 @@ $("debugBtn").onclick = () => {
 // ---------- reachability ----------
 // Controller offline: every card is grey. Stove not answering (state -1): every card
 // except the device card (restart / firmware upload still work) is grey.
+// The controller's own cards stay usable without a stove. A card grey because of the stove
+// folds to its title and moves to the end (a card without a title, the overview, only greys).
+const OWN_CARDS = ["devCard", "ledCard", "wifiCard", "mqttCard", "bzCard", "loxCard", "auditCard"];
 function applyReach() {
   const noStove = !!state && state.stoveState && state.stoveState.stoveState === -1;
   document.querySelectorAll("main > section.card").forEach(c => {
-    const dim = offline || (noStove && c.id !== "devCard");
+    const dim = offline || (noStove && !OWN_CARDS.includes(c.id));
+    const h = c.querySelector(":scope > h2"), fold = dim && !offline && !!h;
     c.classList.toggle("dim", dim); c.toggleAttribute("inert", dim);
+    c.classList.toggle("fold", fold);
+    if (fold) h.dataset.fold = t("foldNoStove"); else if (h) delete h.dataset.fold;
   });
 }
 
