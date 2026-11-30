@@ -22,22 +22,29 @@
 static inline void buzzerSetup() {}
 static inline void buzzerButton() {}
 static inline void buzzerRoutes() {}
+uint32_t updateFeedback(int what, const char* src) { updatePhaseSet(what, src); return 0; }
+void buzzerBluetooth(bool) {}
+static inline void buzzerBootSound() {}
 
 #else
 
 #include <Preferences.h>
 #include <freertos/queue.h>
 
-enum { BZ_BUTTON, BZ_SUCCESS, BZ_RESERVE, BZ_COUNTDOWN, BZ_ALARM, BZ_EVENTS };
-static const char* const BZ_EVENT_NAMES[BZ_EVENTS] = { "button", "success", "reserve", "countdown", "alarm" };
-static const char* const BZ_EVENT_DEFAULT[BZ_EVENTS] = { "click", "rising", "two_tone", "tick", "alarm" };
+// Events 0 - 4 from the start; 5 - 9 (firmware update start / failed, start-up, Bluetooth on /
+// off) play through updateFeedback() / buzzerBootSound() / buzzerBluetooth(), above everything. "success": the update is written
+// (right before the restart) and the new firmware is confirmed after the restart.
+enum { BZ_BUTTON, BZ_SUCCESS, BZ_RESERVE, BZ_COUNTDOWN, BZ_ALARM, BZ_UPD_START, BZ_UPD_FAILED, BZ_BOOT, BZ_BT_ON, BZ_BT_OFF, BZ_EVENTS };
+static const char* const BZ_EVENT_NAMES[BZ_EVENTS] = { "button", "success", "reserve", "countdown", "alarm", "updateStart", "updateFailed", "boot", "bluetoothOn", "bluetoothOff" };
+static const char* const BZ_EVENT_DEFAULT[BZ_EVENTS] = { "click", "rising", "two_tone", "tick", "alarm", "long", "falling", "happy", "chime", "falling" };
+static const uint16_t BZ_EVENTS_ALL = (1 << BZ_EVENTS) - 1;
 static const int BZ_PRIO_TEST = BZ_EVENTS + 1;   // event priority = its index + 1, a test above all
 static const int BZ_LEDC_CH = 7, BZ_LEDC_BITS = 10;
 
 struct BuzzerCfg {
     bool     enabled = true;
     uint8_t  volume = 100;              // %, 100 = 50 % duty
-    uint8_t  evOn = (1 << BZ_EVENTS) - 1;
+    uint16_t evOn = BZ_EVENTS_ALL;
     int8_t   preset[BZ_EVENTS] = {};      // pc::beepPresets() index (set by buzzerLoad())
     bool     quiet = false;             // quiet hours on
     uint16_t quietFrom = 22 * 60, quietTo = 7 * 60;   // local time, minutes
@@ -46,7 +53,7 @@ struct BuzzerCfg {
 static BuzzerCfg buzzerCfg;
 static portMUX_TYPE bzMux = portMUX_INITIALIZER_UNLOCKED;
 static QueueHandle_t bzQueue = nullptr;
-enum { BZQ_PLAY, BZQ_STOP, BZQ_EVENT, BZQ_DEMO };
+enum { BZQ_PLAY, BZQ_STOP, BZQ_EVENT, BZQ_DEMO, BZQ_UPDATE };
 struct BzReq { uint8_t kind; int8_t arg; };
 static const char* volatile bzPlaying = nullptr;   // name of the preset that plays now
 static volatile bool bzMuted = false;              // the error that sounds now was muted
@@ -63,7 +70,13 @@ static void buzzerLoad()
     BuzzerCfg c;
     c.enabled     = p.getBool("on", true);
     c.volume      = p.getUChar("vol", 100);
-    c.evOn        = p.getUChar("ev", c.evOn);
+    // "ev16": one bit per event. Saved by an older firmware ("ev", 8 bits; "ev8" once events 5 - 7
+    // existed): the events added since are on
+    if (p.isKey("ev16")) c.evOn = p.getUShort("ev16") & BZ_EVENTS_ALL;
+    else if (p.isKey("ev")) {
+        c.evOn = p.getUChar("ev") | (BZ_EVENTS_ALL & ~0xFF);
+        if (!p.isKey("ev8")) c.evOn |= (1 << BZ_UPD_START) | (1 << BZ_UPD_FAILED) | (1 << BZ_BOOT);
+    }
     c.quiet       = p.getBool("qOn", false);
     c.quietFrom   = p.getUShort("qFrom", c.quietFrom);
     c.quietTo     = p.getUShort("qTo", c.quietTo);
@@ -79,7 +92,7 @@ static void buzzerLoad()
 static void buzzerSave(const BuzzerCfg& c)
 {
     Preferences p; p.begin("buzzer", false);
-    p.putBool("on", c.enabled); p.putUChar("vol", c.volume); p.putUChar("ev", c.evOn);
+    p.putBool("on", c.enabled); p.putUChar("vol", c.volume); p.putUShort("ev16", c.evOn);
     p.putBool("qOn", c.quiet); p.putUShort("qFrom", c.quietFrom); p.putUShort("qTo", c.quietTo); p.putBool("qAlarm", c.quietAlarms);
     for (int e = 0; e < BZ_EVENTS; e++) { char k[4] = { 'p', (char)('0' + e), 0 }; p.putString(k, bzPreset(c.preset[e])->name); }
     p.end();
@@ -113,7 +126,42 @@ static bool bzQuietNow(const BuzzerCfg& c)
 }
 static bool bzAllowed(const BuzzerCfg& c, int ev, bool quiet)
 {
-    return c.enabled && (c.evOn & (1 << ev)) && (!quiet || (c.quietAlarms && ev >= BZ_COUNTDOWN));
+    return c.enabled && (c.evOn & (1 << ev)) && (!quiet || (c.quietAlarms && (ev == BZ_COUNTDOWN || ev == BZ_ALARM)));
+}
+
+// Firmware update (constants.h): the LED state, and a long beep, the success event's sound or a
+// falling tone. The sound follows the buzzer on / off and the quiet hours; returns its length
+// for the restart to wait.
+uint32_t updateFeedback(int what, const char* src)
+{
+    updatePhaseSet(what, src);
+    BuzzerCfg c = bzCfg();
+    int ev = what == UPD_START ? BZ_UPD_START : what == UPD_DONE ? BZ_SUCCESS : BZ_UPD_FAILED;
+    if (!bzQueue || !bzAllowed(c, ev, bzQuietNow(c))) return 0;
+    int i = c.preset[ev];
+    const pc::BeepPreset* p = bzPreset(i);
+    if (!p) return 0;
+    bzSend(BZQ_UPDATE, i);
+    uint32_t ms = 50;
+    for (int s = 0; s < p->count; s++) ms += p->steps[s].onMs + p->steps[s].offMs;
+    return ms;
+}
+
+// End of the start-up: "happy", unless the start follows a crash, watchdog or brown-out.
+// Follows the buzzer on / off and the quiet hours (the clock may not be set yet: then no quiet).
+static void buzzerBootSound()
+{
+    BuzzerCfg c = bzCfg();
+    if (!bzQueue || !bzAllowed(c, BZ_BOOT, bzQuietNow(c)) || resetIsCrash(esp_reset_reason())) return;
+    bzSend(BZQ_UPDATE, c.preset[BZ_BOOT]);
+}
+
+// Bluetooth on / off for a firmware update (bleOta.h): its events, following the settings
+void buzzerBluetooth(bool on)
+{
+    BuzzerCfg c = bzCfg();
+    int ev = on ? BZ_BT_ON : BZ_BT_OFF;
+    if (bzQueue && bzAllowed(c, ev, bzQuietNow(c))) bzSend(BZQ_UPDATE, c.preset[ev]);
 }
 
 static void buzzerTask(void*)
@@ -135,6 +183,8 @@ static void buzzerTask(void*)
             } else if (r.kind == BZQ_PLAY) {
                 const pc::BeepPreset* p = bzPreset(r.arg);
                 pl.play(p, BZ_PRIO_TEST, now, p && p->repeat == 0 ? 3 : -1);   // a looping preset: 3 passes
+            } else if (r.kind == BZQ_UPDATE) {   // preset index from updateFeedback(), above everything
+                pl.play(bzPreset(r.arg), BZ_PRIO_TEST + 1, now, 1);
             } else if (r.kind == BZQ_DEMO) {
                 demoUntil = now + 12000; cdNext = now;     // countdown test: 12 s
             } else if (r.kind == BZQ_EVENT && r.arg >= 0 && r.arg < BZ_EVENTS && bzAllowed(c, r.arg, quiet)) {

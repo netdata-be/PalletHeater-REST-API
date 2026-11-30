@@ -35,6 +35,38 @@ static bool ledNightNow()
     return f < e ? h >= f && h < e : h >= f || h < e;
 }
 
+// Hardware test (statusLed.h: ledTestDraw): start, stop, a button press (boardButton.h)
+static int8_t ledTestSound = -1;   // index of the buzzer preset the last press played
+static void ledTestBegin(const char* who)
+{
+    uint32_t now = millis();
+    ledTestStart = now;
+    ledTestUntil = now + LED_TEST_MS;
+    ledTestSound = -1;
+    ledTestActive = true;
+    buzzerPlay(pc::beepPresetIndex("chime"));
+    LOGI("sys", "hardware test started (%s): LED1 rainbow, LED2 rainbow, red / green / blue / white, both; "
+         "every button press plays the next buzzer sound; ends 5 min after the last press", who);
+}
+static void ledTestEnd(const char* why)
+{
+    if (!ledTestActive) return;
+    ledTestActive = false;
+    buzzerPlay(pc::beepPresetIndex("falling"));
+    LOGI("sys", "hardware test stopped (%s)", why);
+}
+static void ledTestPress()
+{
+    int n;
+    const pc::BeepPreset* p = pc::beepPresets(n);
+    ledTestSound = (ledTestSound + 1) % n;
+    buzzerPlay(ledTestSound);
+    uint32_t now = millis();
+    ledTestPressUntil = now + 120;
+    ledTestUntil = now + LED_TEST_MS;
+    LOGI("sys", "hardware test: button pressed, buzzer '%s' (%d of %d)", p[ledTestSound].name, ledTestSound + 1, n);
+}
+
 // From loop() (statusLedLoop), every 200 ms
 void ledsStateTick()
 {
@@ -42,13 +74,14 @@ void ledsStateTick()
     static bool first = true;
     if (millis() - last < 200) return;
     last = millis();
+    if (ledTestActive && !ledBefore(last, ledTestUntil)) ledTestEnd("5 min without a button press");
     if (first) {   // a crash, watchdog, brown-out or rolled back update before this start
         first = false;
         ledError = resetIsCrash(esp_reset_reason()) || otaRolledBack.length();
     }
     if (WiFi.status() == WL_CONNECTED) ledSys = LS_CONNECTED;
     else ledSys = wm.getConfigPortalActive() ? LS_PORTAL : LS_CONNECTING;
-    ledBleUpdate = otaInProgress;   // bleUart.h
+    ledBleUpdate = otaInProgress;   // bleOta.h
     bool warn;
     ledStove = ledStoveState(warn);
     ledStoveWarn = warn;
@@ -56,12 +89,21 @@ void ledsStateTick()
 }
 
 // GET/POST /api/leds: enabled, brightness 1 - 100 (% of the driver's cap), night (off from
-// nightFrom to nightTo, local hours); GET also shows what the LEDs show now
+// nightFrom to nightTo, local hours), test=true|false (hardware test, not stored); GET also
+// shows what the LEDs show now
 void handleRouteLeds()
 {
-    StaticJsonDocument<384> json;
+    DynamicJsonDocument json(wm.server->hasArg("looks") ? 3072 : 768);
     int code = 200;
-    if (wm.server->method() == HTTP_POST) {
+    if (wm.server->method() == HTTP_POST && wm.server->hasArg("test")) {   // on its own: no settings
+        int b = pc::parseOnOff(wm.server->arg("test").c_str());
+        if (b < 0) { json["result"] = "failed - test must be true / false"; code = 400; }
+        else {
+            if (b) ledTestBegin(("API " + clientIp()).c_str());
+            else ledTestEnd(("API " + clientIp()).c_str());
+            json["result"] = "success";
+        }
+    } else if (wm.server->method() == HTTP_POST) {
         auto has = [](const char* k) { return wm.server->hasArg(k); };
         auto arg = [](const char* k) { String v = wm.server->arg(k); v.trim(); return v; };
         LedSettings c = ledCfg;
@@ -92,6 +134,50 @@ void handleRouteLeds()
     json["sys"] = LED_LOOK[ledSysState()].name;
     json["stove"] = LED_LOOK[ledStove].name;
     json["stoveWarning"] = (bool)ledStoveWarn;
+    // For the LED mirror in the web app: the controller's clock (the 2 s patterns run on it), what
+    // overrides the states, and with ?looks=1 the colour table itself (statusLed.h: LED_LOOK)
+    uint32_t nowMs = millis();
+    json["ms"] = nowMs;
+    // the button's own feedback (boardButton.h): 1 = held (LED1 white), 2 = full reset counting down
+    // (both amber, faster towards the end); confirmMs: LED1 white after 2x / 3x / 4x
+    json["hold"] = ledHold;
+    if (ledHold == 2) json["resetInMs"] = (int32_t)(ledResetAt - nowMs) > 0 ? ledResetAt - nowMs : 0;
+    if (ledBefore(nowMs, ledConfirmUntil)) json["confirmMs"] = ledConfirmUntil - nowMs;
+    if (ledBefore(nowMs, ledButtonUntil)) json["buttonMs"] = ledButtonUntil - nowMs;
+    if (updPhase != UPH_NONE || ledSysState() == LS_UPDATE) {
+        JsonObject u = json.createNestedObject("update");
+        u["phase"] = updPhase == UPH_WRITE ? "writing" : updPhase == UPH_DONE ? "done" : updPhase == UPH_FAILED ? "failed" : "waiting";
+        u["done"] = (uint32_t)updDone;
+        u["total"] = (uint32_t)updTotal;
+        u["dataAgeMs"] = nowMs - updDataAt;
+        u["phaseAgeMs"] = nowMs - updPhaseAt;
+        u["chunk"] = ledBleUpdate ? LED_UPD_CHUNK_BLE : LED_UPD_CHUNK;
+    }
+    if (wm.server->hasArg("looks")) {
+        JsonArray a = json.createNestedArray("looks");
+        for (int i = 0; i < LS_COUNT; i++) {
+            const LedLook& l = LED_LOOK[i];
+            JsonObject o = a.createNestedObject();
+            o["name"] = l.name;
+            JsonArray c = o.createNestedArray("rgb"); c.add(l.r); c.add(l.g); c.add(l.b);
+            o["pattern"] = l.pattern;   // 16 steps of 125 ms, bit 15 first
+            if (l.ar | l.ag | l.ab) { JsonArray x = o.createNestedArray("alt"); x.add(l.ar); x.add(l.ag); x.add(l.ab); }
+        }
+    }
+    JsonObject t = json.createNestedObject("test");
+    t["running"] = (bool)ledTestActive;
+    if (ledTestActive) {
+        uint32_t now = millis();
+        t["phase"] = ledTestPhase(now);
+        t["secondsLeft"] = ledBefore(now, ledTestUntil) ? (ledTestUntil - now + 999) / 1000 : 0;
+        int n;
+        const pc::BeepPreset* p = pc::beepPresets(n);
+        t["elapsedMs"] = nowMs - ledTestStart;
+        t["pressMs"] = ledBefore(nowMs, ledTestPressUntil) ? ledTestPressUntil - nowMs : 0;
+        if (ledTestSound >= 0) t["lastSound"] = p[ledTestSound].name;
+        else t["lastSound"] = nullptr;
+        t["soundsTotal"] = n;
+    }
     String out; serializeJson(json, out);
     wm.server->send(code, "application/json; charset=utf-8", out);
 }

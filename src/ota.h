@@ -27,24 +27,25 @@ void enableOTA(const String& password){
     ArduinoOTA.onStart([](){
         otaConfirmBeforeUpdate();   // a firmware on trial is confirmed first (otaVerify.h)
         otaActive = true;   // pauses the sensor task: no serial traffic, more time for WiFi
-        // Stop BLE advertising so it stops competing with WiFi for the shared radio.
-        OPB_BLE_ADV(false);
+        updateFreeBluetooth();   // stops BLE and gives its memory to WiFi (bleOta.h)
         String type;
         type = (ArduinoOTA.getCommand() == U_FLASH) ? "sketch" : "filesystem";
         LOGI("update", "ArduinoOTA update started");
+        updateFeedback(UPD_START, "espota");
     }).onEnd([](){
-        otaActive = false;
-        OPB_BLE_ADV(true);
         LOGI("update", "ArduinoOTA update done");
         markRestart("firmware update (ArduinoOTA)");
+        delay(updateFeedback(UPD_DONE));   // ArduinoOTA restarts right after this; the LEDs stay green
+        otaActive = false;
     }).onProgress([](unsigned int progress, unsigned int total){
         esp_task_wdt_reset();
+        updateProgress(progress, total);
         // wrong chip (fwImage.h), chunks <= 1460 bytes: the abort ends ArduinoOTA's receive
         // loop, Update.end() fails -> onError, espota reports the failure
         fwUpdateChipOk(progress);
     }).onError([](ota_error_t error){
+        if (otaActive) { updateFeedback(UPD_FAILED); updateFailedRestart(); }   // Bluetooth freed: restart
         otaActive = false;
-        OPB_BLE_ADV(true);
         LOGE("update", "ArduinoOTA error %u", error);
         switch(error){
             case OTA_AUTH_ERROR:

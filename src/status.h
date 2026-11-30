@@ -38,7 +38,7 @@ void getStatus()
     KNOWN(fastOk, obj_flame["power"], flamePower);                     // setting
     if (fastOk && cachedFlameActual >= 0) obj_flame["actual"] = cachedFlameActual; // what the stove runs at now
     else obj_flame["actual"] = nullptr;
-    json["bluetooth"] = bleEnabled;
+    json["bluetooth"] = (bool)bleOtaActive;   // on for a firmware update (bleOta.h)
     json["telnet"] = telnetEnabled;
     json["apiKeyRequired"] = apiKeyRequired;
 

@@ -543,7 +543,6 @@ static uint32_t planIntervalMs(const PlanGroup& g)
         int idx = &g - planGroups;
         if (idx >= PLAN_TIMER0 && idx < PLAN_TIMER0 + 6 && !planMenuNotTimer(m) && s > 12) s = 12;   // a program every 2 s
     }
-    if (bleIsClientConnected()) s *= 4;
     return s * 1000UL;
 }
 static void planDueRare(const char* name)
@@ -762,11 +761,6 @@ static void sensorTask(void* pvParameters)
         if (keyWatchTick())                  // key watch running: only the watched addresses, as fast as possible
         {
             vTaskDelay(1);
-            continue;
-        }
-        if (bleStoveUartInQuietWindow(now, 1500) || (bleIsClientConnected() && bleConnectionAgeMs() < 5000))
-        {
-            vTaskDelay(idleTicks);
             continue;
         }
         // Serial link to the stove down (stove.linkDown, set by the Stove library after repeated

@@ -1,7 +1,7 @@
 #pragma once
 // Refuses a firmware image for the other chip (ESP32 DevKit <-> ESP32-S3 board) on every
 // update path - GitHub install (fwUpdate.h), POST /api/update (httpUpdate.h), espota
-// (ota.h), BLE OTA (bleUart.h) - from its first bytes, before anything is erased or written.
+// (ota.h), BLE OTA (bleOta.h) - from its first bytes, before anything is erased or written.
 // ESP-IDF 4.4 (this core) refuses it too, but only at the end: esp_ota_end() and
 // esp_ota_set_boot_partition() (Update.end()) run esp_image_verify(), whose header check
 // (bootloader_common_check_chip_validity) fails with "mismatch chip ID" - after the whole

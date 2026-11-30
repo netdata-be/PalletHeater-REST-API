@@ -84,15 +84,17 @@ static void sendGzipped(const char* type, const char* start, const char* end, ui
 #define EMBED(name, sym) extern const uint8_t name##Start[] asm("_binary_" sym "_start"); extern const uint8_t name##End[] asm("_binary_" sym "_end");
 EMBED(iconSvg, "web_icons_icon_svg")
 EMBED(icon180, "web_icons_icon_180_png")
+EMBED(boardTop, "web_icons_board_top_webp")   // render of the board, top (hardware/img/pcb-top.png): the LED card
 static void sendEmbedded(const char* type, const uint8_t* start, const uint8_t* end, uint32_t& etag)
 {
     wm.server->sendHeader("Cache-Control", "max-age=86400");
     if (httpNotModified(start, end, etag)) return;
     httpSendLarge(200, type, start, end - start);
 }
-static uint32_t etagIconSvg = 0, etagIcon180 = 0, etagWebApp = 0, etagSpec = 0;
+static uint32_t etagIconSvg = 0, etagIcon180 = 0, etagWebApp = 0, etagSpec = 0, etagBoardTop = 0;
 void handleRouteIconSvg() { sendEmbedded("image/svg+xml", iconSvgStart, iconSvgEnd, etagIconSvg); }
 void handleRouteIcon180() { sendEmbedded("image/png", icon180Start, icon180End, etagIcon180); }
+void handleRouteBoardTop() { sendEmbedded("image/webp", boardTopStart, boardTopEnd, etagBoardTop); }
 void handleRouteManifest()
 {
     static const char manifest[] =

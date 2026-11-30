@@ -101,6 +101,43 @@ struct StoveBusLock {
     StoveBusLock& operator=(const StoveBusLock&) = delete;
 };
 
+// Bluetooth in the firmware: build flag -DOPB_BLUETOOTH=0 leaves BLE (NimBLE) out, about
+// 0.25 MB less flash. The DevKit is built without it (platformio.ini [devkit]: the image no
+// longer fits its app slot with it); the S3 board keeps it, only for a firmware update, on
+// demand (bleOta.h). bleOtaActive: the BLE stack runs now.
+#ifndef OPB_BLUETOOTH
+#define OPB_BLUETOOTH 1
+#endif
+volatile bool bleOtaActive = false;
+// Feedback of a firmware update, from every path (ArduinoOTA, /api/update, GitHub, Bluetooth):
+//   updateFeedback(UPD_START)   the writing starts: long beep, LED1 red, LED2 tempo
+//   updateProgress(done, total) every chunk written: LED1 red -> green, LED2 a blip per 32 KB
+//   updateFeedback(UPD_DONE)    right before the restart: success sound, both LEDs green
+//   updateFeedback(UPD_FAILED)  falling tone, both LEDs flash red 3 times
+// The LEDs (statusLed.h) read the state below; the sound is buzzer.h (nothing without a
+// buzzer). Returns how long the sound takes (ms, 0 = none): wait that long before a restart.
+enum { UPD_START, UPD_DONE, UPD_FAILED };
+enum { UPH_NONE, UPH_WRITE, UPH_DONE, UPH_FAILED };
+volatile uint8_t  updPhase = UPH_NONE;
+volatile uint32_t updPhaseAt = 0, updDone = 0, updTotal = 0, updDataAt = 0, updStartAt = 0;
+const char* volatile updSource = "";   // espota, upload, GitHub, Bluetooth (GET /api/firmware: update)
+static inline void updatePhaseSet(int what, const char* src)
+{
+    uint32_t now = millis();
+    if (what == UPD_START) { updDone = 0; updTotal = 0; updDataAt = now; updStartAt = now; updSource = src ? src : "?"; }
+    updPhase = what == UPD_START ? UPH_WRITE : what == UPD_DONE ? UPH_DONE : UPH_FAILED;
+    updPhaseAt = now;
+}
+static inline void updateProgress(uint32_t done, uint32_t total) { updDone = done; updTotal = total; updDataAt = millis(); }
+uint32_t updateFeedback(int what, const char* src = nullptr);   // src: with UPD_START
+// Network updates (ArduinoOTA, /api/update) on a board with Bluetooth: the BLE stack is stopped
+// and its memory given back to the heap first (bleOta.h), else WiFi runs out of receive buffers
+// (S3 board: 50 KB free with Bluetooth, 81 KB without). Bluetooth stays off until the restart,
+// so a failed update restarts too (updateFailedRestartLoop, httpUpdate.h).
+void updateFreeBluetooth();
+volatile bool updBtFreed = false;      // updateFreeBluetooth() ran: Bluetooth is gone until the restart
+volatile uint32_t updRestartAt = 0;    // != 0: restart at this millis() (updateFailedRestartLoop, httpUpdate.h)
+static inline void updateFailedRestart() { if (updBtFreed) updRestartAt = (millis() + 3000) | 1; }
 #include "statusLed.h"   // led, onboardLED
 
 WiFiManager wm;
@@ -440,21 +477,6 @@ const char* roomFanMode() { return pc::roomFanMode(cachedRoomFanControl); }
 // Fan really turning: power > 0 (falls back to RAM 0xD3 before 0x0A is read)
 int roomFanIsRunning() { return pc::roomFanIsRunning(cachedRoomFanControl, cachedRoomFanRunning); }
 int cachedFlameActual = -1;     // RAM 0x34, -1 = not read yet
-// Bluetooth (BLE) can be disabled to give WiFi the radio. Stored in NVS
-// ("ble"/"enabled"); bleEnabled is the state of the running firmware.
-// Bluetooth in the firmware: build flag -DOPB_BLUETOOTH=0 leaves BLE (NimBLE) out, about
-// 0.25 MB less flash. The DevKit is built without it (platformio.ini [devkit]: the image no
-// longer fits its app slot with it); the S3 board keeps it. Off: the setting cannot be switched on.
-#ifndef OPB_BLUETOOTH
-#define OPB_BLUETOOTH 1
-#endif
-bool bleEnabled = OPB_BLUETOOTH != 0;
-// BLE advertising off during a firmware update (the radio for WiFi), on again after it
-#if OPB_BLUETOOTH
-#define OPB_BLE_ADV(on) do { if (bleEnabled) { if (on) NimBLEDevice::startAdvertising(); else NimBLEDevice::stopAdvertising(); } } while (0)
-#else
-#define OPB_BLE_ADV(on) do { } while (0)
-#endif
 volatile bool otaActive = false;   // set while an OTA firmware update is running (ota.h)
 // Only one TLS connection at a time fits in memory (~35 - 40 KB each): the HTTPS server
 // (https.h) and the GitHub update (fwUpdate.h) wait for each other with these two flags

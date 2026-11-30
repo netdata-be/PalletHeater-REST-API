@@ -116,7 +116,7 @@ static bool requestHasValidKey()
     return k.length() && constantTimeEquals(k, apiKey);
 }
 
-// Bluetooth OTA: the key sent after the size (bleUart.h)
+// Bluetooth OTA: the key sent after the size (bleOta.h)
 static bool bleOtaKeyOk(const uint8_t* key, size_t len)
 {
     String k;

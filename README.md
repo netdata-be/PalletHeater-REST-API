@@ -8,7 +8,7 @@ ESP32 firmware that connects to the serial bus of a Micronova based pellet stove
 
 - a **web app** on `/` to monitor and control the stove from any browser,
 - an **HTTP REST API** ([docs/api.md](docs/api.md)),
-- a **BLE GATT service** (see [BLE_API.md](BLE_API.md)), used by the iOS app in [app/](app/) (OpenPelletBridge board only: the DevKit firmware is built without Bluetooth, it no longer fits the DevKit's app slot),
+- a firmware update over **Bluetooth LE** (see [BLE_API.md](BLE_API.md); OpenPelletBridge board only, on demand: the DevKit firmware is built without Bluetooth, it no longer fits the DevKit's app slot),
 - **Prometheus metrics** on `/metrics`,
 - a **telnet** debug menu on port 23 (IPv4 and IPv6): status, control, timers, pellets, errors, network, firmware update, live log.
 
@@ -75,7 +75,7 @@ Hold the reset button for 5 seconds to wipe the WiFi settings and restart the ca
 
 ![Timer programs PR1 – PR6](img/app-timers.png)
 
-**Device, network and MQTT** (*Expert* on). Stove and controller firmware, what the firmware is built for, why the controller last (re)started and how often it crashed, Bluetooth and API key, the firmware update from GitHub (*Install vX*), settings backup and restore. *Network (WiFi)* shows the connection and how often it dropped and why; *Other network* and *IP settings* change it. *MQTT* shows the broker connection and opens its settings. *Loxone* sets up the push to a Loxone Miniserver: per value the virtual input that receives it (searched in the Miniserver's own list), the switch that follows on / off, and a test.
+**Device, network and MQTT** (*Expert* on). Stove and controller firmware, what the firmware is built for, why the controller last (re)started and how often it crashed, Bluetooth and API key, the firmware update from GitHub (*Install vX*), settings backup and restore. *Network (WiFi)* shows the connection and how often it dropped and why; *Other network* and *IP settings* change it. *MQTT* shows the broker connection and opens its settings. *Status LEDs* (board only) shows the board with both LEDs doing what the real ones do (a tooltip says what they mean), a BOOT button that works like the real one (short, several times, hold) and RESET for a restart; plus brightness, night hours and the hardware test. *Buzzer* (board only): a sound per event, volume and quiet hours. *Loxone* sets up the push to a Loxone Miniserver: per value the virtual input that receives it (searched in the Miniserver's own list), the switch that follows on / off, and a test.
 
 ![Device, network and MQTT cards](img/app-device.png)
 

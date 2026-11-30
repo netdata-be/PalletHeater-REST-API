@@ -216,6 +216,7 @@ static String fwDoInstall()
         http.end();
         return e;
     }
+    updateFeedback(UPD_START, "GitHub");
     WiFiClient* s = http.getStreamPtr();
     uint8_t buf[2048];   // on the stack of the update task (12 KB), not 2 KB of RAM all the time
     unsigned long lastData = millis(), dl0 = millis(), lastLine = millis(), lastSample = 0;
@@ -248,6 +249,7 @@ static String fwDoInstall()
             if (n <= 0) continue;
             if (Update.write(buf, n) != (size_t)n) { err = String("write failed: ") + Update.errorString(); break; }
             fwDone += n;
+            updateProgress(fwDone, fwTotal);
             if (!fwUpdateChipOk(fwDone, &err)) break;   // wrong chip (fwImage.h)
             lastData = millis();
             int pct = (int)(fwDone * 100 / fwTotal);
@@ -467,6 +469,7 @@ void fwBootInstall()
         Preferences f; f.begin("fwupd", false); f.putString("bootErr", e); f.end();
         fwBootError = e;
         fwBootPhase = FWB_FAILED;
+        updateFeedback(UPD_FAILED);
     };
     LOGI("update", "installing %s -> %s right after the start-up (%s)", BUILD_VERSION, fwLatest.c_str(), fwHeapText().c_str());
     if (WiFi.status() != WL_CONNECTED) { fail("no WiFi at start-up"); return; }   // nothing changed yet: start normally
@@ -513,6 +516,7 @@ void fwBootInstall()
     fwProgressClear();
     fwBootPhase = FWB_RESTARTING;
     LOGI("update", "installed, restarting into %s", fwLatest.c_str());
+    updateFeedback(UPD_DONE);   // plays during the 2.5 s below
     fwServeFor(2500);   // the status page sees "installing and restarting"
     fwServeClose();
     restartWith("firmware update from GitHub");
@@ -644,6 +648,19 @@ void handleRouteFirmware()
         JsonObject pr = json.createNestedObject("progress");
         pr["done"] = (unsigned)fwDone;
         pr["total"] = (unsigned)fwTotal;
+    }
+    // the firmware being written now, from any path (espota, upload, GitHub, Bluetooth)
+    if (updPhase != UPH_NONE) {
+        JsonObject u = json.createNestedObject("update");
+        uint32_t now = millis(), done = updDone, total = updTotal, secs = (now - updStartAt) / 1000;
+        u["source"] = (const char*)updSource;
+        u["state"] = updPhase == UPH_WRITE ? "writing" : updPhase == UPH_DONE ? "done" : "failed";
+        u["done"] = done;
+        u["total"] = total;
+        if (total) u["percent"] = (unsigned)((uint64_t)(done < total ? done : total) * 100 / total); else u["percent"] = nullptr;
+        u["kbPerSecond"] = secs ? (float)((int)(done / 1024.0f / secs * 10)) / 10 : 0;
+        u["seconds"] = secs;
+        u["stalledSeconds"] = updPhase == UPH_WRITE ? (now - updDataAt) / 1000 : 0;
     }
     if (st == FW_ERROR && fwError.length()) json["lastError"] = fwError; else json["lastError"] = nullptr;
     if (fwLastInstall.length()) json["lastInstall"] = fwLastInstall; else json["lastInstall"] = nullptr;

@@ -309,6 +309,16 @@ body:not(.debug) .d{display:none!important}
 .xbtn{padding:4px 11px;font-size:12px;border-radius:999px;min-width:0;color:var(--muted)}
 .xbtn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
 /* stove (or controller) unreachable: data is old, controls do nothing */
+.ledboard{position:relative;width:220px;max-width:70%;margin:2px auto 4px}
+.ledboard img{display:block;width:100%;height:auto;border-radius:10px}
+.ledboard .led{position:absolute;top:35.5%;width:6.4%;height:3.6%;transform:translate(-50%,-50%);border-radius:2px;transition:none;cursor:help}
+.ledboard .led::after{content:"";position:absolute;inset:-9px -1px}   /* a bigger target for the mouse and a finger */
+#led1{left:78.3%}#led2{left:86.2%}
+.ledcap{text-align:center;font-size:12px;margin:0 0 8px}
+.bootbtn{position:absolute;left:16.7%;top:14%;width:14%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;padding:0;border:2px solid transparent;background:transparent;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none}
+.bootbtn:hover,.bootbtn:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px rgba(232,89,12,.25)}
+.resetbtn{left:80.5%}
+.bootbtn.down{background:rgba(0,0,0,.35);border-color:var(--accent);transform:translate(-50%,-50%) scale(.92)}
 .card.dim{opacity:.45;filter:grayscale(1);pointer-events:none;user-select:none;transition:opacity .2s}
 /* grey because the stove does not answer: only the title, at the end, in the normal grid */
 .card.fold{order:1;align-self:start;padding:10px 16px}
@@ -658,6 +668,9 @@ button.mini{padding:1px 8px;font-size:11px;font-weight:550;border-radius:7px;mar
   <!-- Status LEDs: only on a board with them (GET /api/leds answers 404 on the DevKit) -->
   <section class="card" id="ledCard" hidden>
     <h2><span><span data-i="ledTitle"></span><span data-help="leds"></span></span></h2>
+    <div class="ledboard" id="ledBoard"><img src="/board.webp" alt="" loading="lazy" width="360" height="503"><span class="led" id="led1"></span><span class="led" id="led2"></span><button type="button" class="bootbtn" id="bootBtn" aria-label="BOOT"></button><button type="button" class="bootbtn resetbtn" id="resetBtn" aria-label="RESET"></button></div>
+    <p class="muted ledcap" id="ledCap"></p>
+    <p class="muted ledcap" data-i="ledBtnHint"></p>
     <div class="row">
       <span class="lbl"><span data-i="ledOn"></span><span class="hint" id="ledHint">&nbsp;</span></span>
       <label class="switch"><input type="checkbox" id="ledToggle"><span></span></label>
@@ -673,6 +686,10 @@ button.mini{padding:1px 8px;font-size:11px;font-weight:550;border-radius:7px;mar
     <div class="row" id="ledNightRow">
       <span class="lbl" data-i="ledNightHours"></span>
       <span class="keybtns"><select id="ledFrom"></select><select id="ledTo"></select></span>
+    </div>
+    <div class="row">
+      <span class="lbl"><span data-i="ledTest"></span><span class="hint" id="ledTestHint">&nbsp;</span></span>
+      <button id="ledTestBtn"></button>
     </div>
   </section>
 
@@ -1006,7 +1023,13 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     pqMin:"{0}: for a lot of ash in the brazier or a higher consumption than specified",
     ledTitle:"Status LEDs", ledOn:"LEDs on", ledBright:"Brightness", ledNight:"Off at night", ledNightHint:"Local time; needs the clock (NTP)", ledNightHours:"Night from – to",
     ledOnHint:"LED1 system, LED2 stove", ledOffHint:"Off", ledNightNow:"Off now: night", ledSaved:"LED settings saved",
-    h_leds:"The two LEDs on the board. LED1 (system): blue = starting / connecting to WiFi, green = WiFi connected, purple double flash = config portal (access point), cyan blinking = firmware update, red double flash = the controller crashed or an update was rolled back (a short press of the button clears it), white blink = button pressed. LED2 (stove): off = stove off, green blip = standby, orange blinking = starting / ignition, orange = burning, blue = brazier cleaning, blue blinking = final cleaning, red fast = alarm / error, magenta blinking = no answer from the stove; a yellow double flash = a warning (pellet reserve, an error counting down, remote sensor not used). 100 % brightness is 40 % of what the LEDs can do (the USB fuse).",
+    btnTip:"The BOOT button, like on the board: press 1× click / silence an alarm, 2× LEDs on / off, 3× buzzer on / off, 4× Bluetooth for an update, 5× hardware test; hold 3 s = full reset countdown (release to abort), 8 s = full reset (erases WiFi and settings!)", btnFailed:"Button: {0}", resetTip:"RESET: restarts the controller (after a confirmation); the stove keeps running", ledBtnHint:"Press BOOT on the picture like the real button (short, several times, hold); RESET restarts the controller.", ledTip1:"LED1 (SYS, system): {0}", ledTip2:"LED2 (STOVE, stove): {0}", ledTipOff:"LEDs switched off (setting or night)", ledTipTest:"hardware test", ledMean_off:"off – nothing to show (stove off or not read yet)", ledMean_booting:"white, solid – the controller is starting", ledMean_connecting:"yellow, blinking 1 s – connecting to WiFi", ledMean_portal:"purple double flash – config portal: join the access point 'Pellet heater controller'", ledMean_connected:"green, solid – WiFi connected, all is well", ledMean_update:"firmware update: red turning green with the progress", ledMean_error:"red double flash – the last start followed a crash, watchdog or brown-out, or an update was rolled back; a short press of the button clears it", ledMean_bluetooth:"blue double flash – Bluetooth on for a firmware update", ledMean_standby:"yellow, breathing – stove in standby (energy saving or room warm enough)", ledMean_starting:"orange, blinking 1 s – starting, pellet loading or ignition", ledMean_working:"green, solid – burning", ledMean_cleaning:"green with a white blip – brazier cleaning", ledMean_extinguishing:"green / orange alternating – final cleaning", ledMean_alarm:"red, fast – alarm, stove error or pellets used up", ledMean_linkDown:"magenta, blinking 1 s – the stove does not answer (cable, stove off at the mains?)", ledMean_warning:"two hard yellow flashes – a warning: pellet reserve, an error counting down or the remote's sensor not used",
+    ledCap:"LED1: {0} · LED2: {1}", ledSt_off:"off", ledSt_booting:"starting", ledSt_connecting:"connecting to WiFi", ledSt_portal:"config portal", ledSt_connected:"WiFi connected", ledSt_update:"firmware update", ledSt_error:"crash / rollback", ledSt_bluetooth:"Bluetooth on", ledSt_standby:"standby", ledSt_starting:"starting", ledSt_working:"burning", ledSt_cleaning:"brazier cleaning", ledSt_extinguishing:"final cleaning", ledSt_alarm:"alarm", ledSt_linkDown:"no answer from the stove", ledSt_warning:"warning",
+    ledTest:"Hardware test", ledTestStart:"Start", ledTestStop:"Stop", ledTestStarted:"Hardware test started", ledTestStopped:"Hardware test stopped",
+    ledTestHint:"All colours on both LEDs; every button press plays the next buzzer sound",
+    ledTestRun:"{0} · button: next sound (last: {1}) · hold 1–3 s to stop · ends in {2} min",
+    ledTestPh_led1Rainbow:"LED1 rainbow", ledTestPh_led2Rainbow:"LED2 rainbow", ledTestPh_colours:"red, green, blue, white", ledTestPh_bothRainbow:"both rainbow",
+    h_leds:"The two LEDs on the board. LED1 (system): white = starting, yellow blinking = connecting to WiFi, green = WiFi connected (all is well), blue double flash = Bluetooth on for a firmware update, purple double flash = config portal (access point), firmware update = LED1 red turning green with the progress, LED2 white blips at the speed of the download (amber: stalled), both green right before the restart, red flashes when it fails, red double flash = the controller crashed or an update was rolled back (a short press of the button clears it), white blink = button pressed. LED2 (stove): off = stove off, yellow breathing = standby, orange blinking = starting / ignition, green = burning, green with a white blip = brazier cleaning, green / orange alternating = final cleaning, red fast = alarm / error, magenta blinking = no answer from the stove; two hard yellow flashes = a warning (pellet reserve, an error counting down, remote sensor not used). 100 % brightness is 40 % of what the LEDs can do (the USB fuse).",
     telnetHint:"Debug menu on port 23, switches immediately", keyRequired:"API key required", keyShow:"Show", keyHide:"Hide", keyCopy:"Copy", keyRotate:"New key",
     httpsOn:"On: https://{0} (port 443)", httpsOff:"Off: only HTTP (port 80)", httpsStarting:"Starting…", httpsCert:"Certificate", httpsValid:"self-signed, ECDSA P-256, valid until {0}",
     httpsOpen:"Open over HTTPS", httpsDl:"Download", httpsNew:"New certificate", httpsFpLbl:"SHA-256 {0}",
@@ -1016,9 +1039,9 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     httpsAlt:"Extra names in the certificate", httpsAltHint:"Next to the hostname, hostname.local and the IP address: other host names or IPv4 addresses you use (max. 8). The certificate is re-issued with the same key: the browser warns once more.",
     httpsAltSaved:"Names saved, certificate re-issued", httpsAltBad:"Not a host name or IPv4 address", httpsAltMax:"At most 8 extra names", httpsAltSaveBtn:"Save names", httpsAltRemove:"Remove",
     bzTitle:"Buzzer (controller)", bzStop:"Silence", bzVolume:"Volume", bzQuiet:"Quiet hours", bzFrom:"From", bzTo:"To", bzQuietAlarms:"Alarm and countdown also in the quiet hours", bzTest:"Test",
-    bzEvButton:"Button press", bzEvSuccess:"Firmware update done", bzEvReserve:"Pellet reserve", bzEvCountdown:"Error countdown", bzEvAlarm:"Stove alarm / error",
+    bzEvButton:"Button press", bzEvBoot:"Start-up", bzEvUpdStart:"Firmware update starts", bzEvUpdFailed:"Firmware update failed", bzEvBtOn:"Bluetooth on (update)", bzEvBtOff:"Bluetooth off", bzEvSuccess:"Firmware update done", bzEvReserve:"Pellet reserve", bzEvCountdown:"Error countdown", bzEvAlarm:"Stove alarm / error",
     bzSaved:"Buzzer settings saved", bzOn:"Buzzer on", bzOff:"Buzzer off", bzStopped:"Buzzer silenced", bzPlaying:"Playing: {0}", bzMuted:"Alarm muted until the error clears", bzQuietNow:"Quiet hours now", bzIdle:"Silent",
-    h_buzzer:"The buzzer on the controller board (not the stove's own beep). Each event has its sound; Test plays it (also when the buzzer is off). Button press: a short press of the button on the board; it also silences a sounding alarm. Firmware update done: a new firmware confirmed after an update. Pellet reserve: when the stove's pellet reserve alarm starts. Error countdown: the stove counts down ~55 s before it acts on an error; a beep every second, faster in the last 10 s. Stove alarm / error: repeats until the error is cleared or silenced. Quiet hours (local time): no sounds, optionally except alarm and countdown. MQTT: <prefix>/set/buzzer (ON / OFF), buzzer_play (a sound), buzzer_stop.",
+    h_buzzer:"The buzzer on the controller board (not the stove's own beep). Each event has its sound; Test plays it (also when the buzzer is off). Button press: a short press of the button on the board; it also silences a sounding alarm. Start-up: at the end of a normal start (not after a crash). Firmware update starts: when the new firmware starts being written. Firmware update done: right before the restart into the new firmware, and again once it is confirmed after the restart. Firmware update failed: the update stopped with an error. Bluetooth on / off: Bluetooth switched on for a firmware update (button 4×, the Device card, without WiFi) and off again. The update and start-up sounds stay silent in the quiet hours. Pellet reserve: when the stove's pellet reserve alarm starts. Error countdown: the stove counts down ~55 s before it acts on an error; a beep every second, faster in the last 10 s. Stove alarm / error: repeats until the error is cleared or silenced. Quiet hours (local time): no sounds, optionally except alarm and countdown. MQTT: <prefix>/set/buzzer (ON / OFF), buzzer_play (a sound), buzzer_stop.",
     h_https:"Encrypted access over https:// on port 443, next to plain HTTP on port 80. The certificate is made on the controller itself (its own ECDSA P-256 key, which never leaves it) for the hostname, hostname.local and the IP address, and is renewed automatically with the same key when one of them changes. It is self-signed: the browser warns the first time. Check that the SHA-256 fingerprint the browser shows is the one here, then accept it; or download the certificate and install it as trusted on your own devices (then no warning). A TLS connection needs ~40 KB of memory: the controller serves one at a time, and refuses it when memory is low (HTTP keeps working).",
     keyOn:"Every API call needs the X-API-Key header", keyOff:"Optional: the API is open on your network", keyCopied:"API key copied", keyNew:"New API key generated",
     keyConfirmRotate:"Generate a new API key? Other clients (scripts, Home Assistant, Prometheus) then need the new key.",
@@ -1031,9 +1054,8 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     flameSet:"Flame power (set)", flameActual:"Flame power (actual)",
     fanPower:"Room fan power", h_fanPower:"Raw power value the stove sends to the room fan (RAM 0x0A): 0 = off, 21 / 23 / 25 at speed 1 / 2 / 3, the value depends on the speed and the actual flame power: flame 1 → 9 / 14 / 19, flame 2 → 21 / 23 / 25 for speed 1 / 2 / 3, flame 3 → 27 at speed 1. Measured on this stove; the unit is not documented.",
     fanSet:"Room fan (set)", fanActual:"Room fan (actual)", fanRunsAt:"Running at {0}", fanRunsLow:"Running at low power ({0})", fanRunsPower:"Running at {0} (power {1})", fanWaitHeat:"Waiting until the stove is hot enough", fanStopped:"Not running", flameMod:"Modulating: running at {0}", flameNow:"Running at {0}", flameOut:"No flame at the moment",
-    bt:"Bluetooth", btOn:"On – shares the radio with WiFi", btOff:"Off – WiFi has the radio to itself", btRestart:"Restart pending to apply the change",
-    btConfirmOff:"Switch Bluetooth off? The controller restarts and the iOS app can then only connect via WiFi.", btConfirmOn:"Switch Bluetooth on? The controller restarts.",
-    h_bt:"Switching Bluetooth off skips BLE completely when the controller starts: no Bluetooth advertising or connections, the Bluetooth memory is released and WiFi no longer has to share the radio (no power saving mode needed). This usually gives a faster and more stable WiFi connection. The iOS app then only works via WiFi. The change is applied with a restart of the controller; the stove keeps running.",
+    bt:"Bluetooth (firmware update)", btOn:"On for a firmware update – {0}", btOnNoWifi:"On – no WiFi; off once WiFi is back", btOff:"Off – on for 10 min with this switch or the button 4×", btUpdating:"Firmware update over Bluetooth running", btGone:"Not available until the next restart", btMin:"{0} min left", btOnToast:"Bluetooth on for 10 min", btOffToast:"Bluetooth off",
+    h_bt:"Bluetooth is only used for a firmware update (scripts/ble_ota_upload.py or ble_ota.py, with the API key) and is off normally: the Bluetooth stack takes about 50 KB of memory, too much next to WiFi and the web app. It goes on for 10 min with this switch, by pressing the button on the board 4 times or with POST /api/bluetooth?active=true, and by itself when WiFi has not been connected for 60 s (then until WiFi is back). LED1 shows a blue double flash while it is on. It never switches off during an update.",
     serviceOf:"{0} / 2000 h", tpHour:"Hour", tpMin:"Minutes", tpOff:"OFF", tpDone:"Done",
     h_service:"After 2000 operating hours the remote shows SERVICE when the stove is off: have the stove serviced by an authorised service centre. The stove can still be used.\nThe scheduled maintenance must also be done at least once a year, and before using the stove after a long period of inactivity.\nYourself: glass and brazier daily, ash pan every 2 days, combustion chamber and remote control batteries yearly.\nDealer (yearly): flue gas chamber, flue and flue system, air supply, ventilation and fans, electrical parts, seals.\nThe value shown is the stove's interval counter; that it is the counter for the SERVICE message is an assumption.",
     h_setPoint:"When the room reaches this temperature the stove modulates down to minimum power (7 – 30 °C). The temperature is measured by the sensor chosen in the MULTICOMFORT menu on the remote: remote control, stove or wireless sensor.",
@@ -1207,7 +1229,13 @@ pelLeft:"Pellets in de bak", pelLearning:"wordt gemeten: vul bij bij het pellet-
     pqMin:"{0}: voor veel as in de brandkorf of een hoger verbruik dan vermeld",
     ledTitle:"Statuslampjes", ledOn:"Lampjes aan", ledBright:"Helderheid", ledNight:"'s Nachts uit", ledNightHint:"Lokale tijd; heeft de klok nodig (NTP)", ledNightHours:"Nacht van – tot",
     ledOnHint:"LED1 systeem, LED2 kachel", ledOffHint:"Uit", ledNightNow:"Nu uit: nacht", ledSaved:"Instellingen lampjes bewaard",
-    h_leds:"De twee lampjes op het bord. LED1 (systeem): blauw = opstarten / verbinden met WiFi, groen = WiFi verbonden, paars dubbel flitsen = configuratieportaal (access point), cyaan knipperend = firmware-update, rood dubbel flitsen = de controller is gecrasht of een update werd teruggedraaid (kort op de knop drukken wist het), wit flitsje = knop ingedrukt. LED2 (kachel): uit = kachel uit, groen flitsje = stand-by, oranje knipperend = opstarten / ontsteking, oranje = brandt, blauw = brander reinigen, blauw knipperend = eindreiniging, rood snel = alarm / fout, magenta knipperend = geen antwoord van de kachel; geel dubbel flitsen = een waarschuwing (pelletreserve, een fout die aftelt, sensor van de afstandsbediening niet gebruikt). 100 % helderheid is 40 % van wat de lampjes kunnen (de USB-zekering).",
+    btnTip:"De BOOT-knop, zoals op het bord: 1× klik / alarm stil, 2× lampjes aan / uit, 3× zoemer aan / uit, 4× Bluetooth voor een update, 5× hardwaretest; 3 s vasthouden = aftellen naar volledige reset (loslaten breekt af), 8 s = volledige reset (wist WiFi en instellingen!)", btnFailed:"Knop: {0}", resetTip:"RESET: herstart de controller (na bevestiging); de kachel blijft gewoon werken", ledBtnHint:"Druk op BOOT in de afbeelding zoals op de echte knop (kort, meermaals, vasthouden); RESET herstart de controller.", ledTip1:"LED1 (SYS, systeem): {0}", ledTip2:"LED2 (STOVE, kachel): {0}", ledTipOff:"lampjes uitgezet (instelling of nacht)", ledTipTest:"hardwaretest", ledMean_off:"uit – niets te tonen (kachel uit of nog niet gelezen)", ledMean_booting:"wit, vast – de controller start op", ledMean_connecting:"geel, knippert 1 s – verbinden met WiFi", ledMean_portal:"paars, dubbele flits – configuratieportaal: verbind met het access point 'Pellet heater controller'", ledMean_connected:"groen, vast – WiFi verbonden, alles in orde", ledMean_update:"firmware-update: rood dat groen wordt met de voortgang", ledMean_error:"rood, dubbele flits – de vorige start volgde op een crash, watchdog of brown-out, of een update werd teruggedraaid; kort op de knop drukken wist het", ledMean_bluetooth:"blauw, dubbele flits – Bluetooth aan voor een firmware-update", ledMean_standby:"geel, ademend – kachel in stand-by (energy saving of kamer warm genoeg)", ledMean_starting:"oranje, knippert 1 s – opstarten, pellets laden of ontsteking", ledMean_working:"groen, vast – brandt", ledMean_cleaning:"groen met een wit flitsje – brander reinigen", ledMean_extinguishing:"groen / oranje afwisselend – eindreiniging", ledMean_alarm:"rood, snel – alarm, fout van de kachel of pellets op", ledMean_linkDown:"magenta, knippert 1 s – de kachel antwoordt niet (kabel, kachel zonder stroom?)", ledMean_warning:"twee felle gele flitsen – een waarschuwing: pelletreserve, een fout die aftelt of de sensor van de afstandsbediening niet gebruikt",
+    ledCap:"LED1: {0} · LED2: {1}", ledSt_off:"uit", ledSt_booting:"opstarten", ledSt_connecting:"verbinden met WiFi", ledSt_portal:"configuratieportaal", ledSt_connected:"WiFi verbonden", ledSt_update:"firmware-update", ledSt_error:"crash / teruggedraaid", ledSt_bluetooth:"Bluetooth aan", ledSt_standby:"stand-by", ledSt_starting:"opstarten", ledSt_working:"brandt", ledSt_cleaning:"brander reinigen", ledSt_extinguishing:"eindreiniging", ledSt_alarm:"alarm", ledSt_linkDown:"geen antwoord van de kachel", ledSt_warning:"waarschuwing",
+    ledTest:"Hardwaretest", ledTestStart:"Start", ledTestStop:"Stop", ledTestStarted:"Hardwaretest gestart", ledTestStopped:"Hardwaretest gestopt",
+    ledTestHint:"Alle kleuren op beide lampjes; elke druk op de knop speelt het volgende geluid",
+    ledTestRun:"{0} · knop: volgend geluid (laatste: {1}) · 1–3 s vasthouden stopt · eindigt over {2} min",
+    ledTestPh_led1Rainbow:"LED1 regenboog", ledTestPh_led2Rainbow:"LED2 regenboog", ledTestPh_colours:"rood, groen, blauw, wit", ledTestPh_bothRainbow:"beide regenboog",
+    h_leds:"De twee lampjes op het bord. LED1 (systeem): wit = opstarten, geel knipperend = verbinden met WiFi, groen = WiFi verbonden (alles in orde), blauw dubbel flitsen = Bluetooth aan voor een firmware-update, paars dubbel flitsen = configuratieportaal (access point), firmware-update = LED1 rood dat groen wordt met de voortgang, LED2 witte flitsjes op het tempo van de download (amber: hapert), beide groen vlak voor de herstart, rode flitsen als ze mislukt, rood dubbel flitsen = de controller is gecrasht of een update werd teruggedraaid (kort op de knop drukken wist het), wit flitsje = knop ingedrukt. LED2 (kachel): uit = kachel uit, geel ademend = stand-by, oranje knipperend = opstarten / ontsteking, groen = brandt, groen met een wit flitsje = brander reinigen, groen / oranje afwisselend = eindreiniging, rood snel = alarm / fout, magenta knipperend = geen antwoord van de kachel; twee felle gele flitsen = een waarschuwing (pelletreserve, een fout die aftelt, sensor van de afstandsbediening niet gebruikt). 100 % helderheid is 40 % van wat de lampjes kunnen (de USB-zekering).",
     telnetHint:"Debugmenu op poort 23, schakelt meteen", keyRequired:"API-key verplicht", keyShow:"Toon", keyHide:"Verberg", keyCopy:"Kopieer", keyRotate:"Nieuwe key",
     httpsOn:"Aan: https://{0} (poort 443)", httpsOff:"Uit: enkel HTTP (poort 80)", httpsStarting:"Start…", httpsCert:"Certificaat", httpsValid:"zelfondertekend, ECDSA P-256, geldig tot {0}",
     httpsOpen:"Open via HTTPS", httpsDl:"Download", httpsNew:"Nieuw certificaat", httpsFpLbl:"SHA-256 {0}",
@@ -1217,9 +1245,9 @@ pelLeft:"Pellets in de bak", pelLearning:"wordt gemeten: vul bij bij het pellet-
     httpsAlt:"Extra namen in het certificaat", httpsAltHint:"Naast de hostnaam, hostnaam.local en het IP-adres: andere hostnamen of IPv4-adressen die je gebruikt (max. 8). Het certificaat wordt opnieuw uitgegeven met dezelfde sleutel: de browser waarschuwt nog één keer.",
     httpsAltSaved:"Namen bewaard, certificaat opnieuw uitgegeven", httpsAltBad:"Geen hostnaam of IPv4-adres", httpsAltMax:"Maximaal 8 extra namen", httpsAltSaveBtn:"Namen bewaren", httpsAltRemove:"Verwijder",
     bzTitle:"Zoemer (controller)", bzStop:"Stil", bzVolume:"Volume", bzQuiet:"Stille uren", bzFrom:"Van", bzTo:"Tot", bzQuietAlarms:"Alarm en aftelling ook tijdens de stille uren", bzTest:"Test",
-    bzEvButton:"Druk op de knop", bzEvSuccess:"Firmware-update klaar", bzEvReserve:"Pelletreserve", bzEvCountdown:"Aftelling bij een fout", bzEvAlarm:"Alarm / fout kachel",
+    bzEvButton:"Druk op de knop", bzEvBoot:"Opstarten", bzEvUpdStart:"Firmware-update start", bzEvUpdFailed:"Firmware-update mislukt", bzEvBtOn:"Bluetooth aan (update)", bzEvBtOff:"Bluetooth uit", bzEvSuccess:"Firmware-update klaar", bzEvReserve:"Pelletreserve", bzEvCountdown:"Aftelling bij een fout", bzEvAlarm:"Alarm / fout kachel",
     bzSaved:"Zoemerinstellingen bewaard", bzOn:"Zoemer aan", bzOff:"Zoemer uit", bzStopped:"Zoemer stilgezet", bzPlaying:"Speelt: {0}", bzMuted:"Alarm stilgezet tot de fout weg is", bzQuietNow:"Nu stille uren", bzIdle:"Stil",
-    h_buzzer:"De zoemer op de controllerprint (niet de zoemer van de kachel zelf). Elke gebeurtenis heeft haar geluid; Test speelt het af (ook als de zoemer uit staat). Druk op de knop: kort drukken op de knop van de print; dat zet ook een alarm stil. Firmware-update klaar: een nieuwe firmware bevestigd na een update. Pelletreserve: als het pelletreserve-alarm van de kachel begint. Aftelling bij een fout: de kachel telt ~55 s af voor ze op een fout reageert; elke seconde een piep, sneller in de laatste 10 s. Alarm / fout kachel: herhaalt tot de fout weg is of stilgezet wordt. Stille uren (lokale tijd): geen geluid, eventueel behalve alarm en aftelling. MQTT: <prefix>/set/buzzer (ON / OFF), buzzer_play (een geluid), buzzer_stop.",
+    h_buzzer:"De zoemer op de controllerprint (niet de zoemer van de kachel zelf). Elke gebeurtenis heeft haar geluid; Test speelt het af (ook als de zoemer uit staat). Druk op de knop: kort drukken op de knop van de print; dat zet ook een alarm stil. Opstarten: aan het einde van een gewone start (niet na een crash). Firmware-update start: als de nieuwe firmware geschreven begint te worden. Firmware-update klaar: vlak voor de herstart naar de nieuwe firmware, en opnieuw als die na de herstart bevestigd is. Firmware-update mislukt: de update stopte met een fout. Bluetooth aan / uit: Bluetooth gaat aan voor een firmware-update (4× op de knop, de Toestel-kaart, zonder WiFi) en weer uit. De update- en opstartgeluiden zwijgen tijdens de stille uren. Pelletreserve: als het pelletreserve-alarm van de kachel begint. Aftelling bij een fout: de kachel telt ~55 s af voor ze op een fout reageert; elke seconde een piep, sneller in de laatste 10 s. Alarm / fout kachel: herhaalt tot de fout weg is of stilgezet wordt. Stille uren (lokale tijd): geen geluid, eventueel behalve alarm en aftelling. MQTT: <prefix>/set/buzzer (ON / OFF), buzzer_play (een geluid), buzzer_stop.",
     h_https:"Versleutelde toegang via https:// op poort 443, naast gewone HTTP op poort 80. Het certificaat wordt op de controller zelf gemaakt (een eigen ECDSA P-256-sleutel die het toestel nooit verlaat) voor de hostnaam, hostnaam.local en het IP-adres, en automatisch vernieuwd met dezelfde sleutel als een van die drie verandert. Het is zelfondertekend: de browser waarschuwt de eerste keer. Kijk of de SHA-256-vingerafdruk die de browser toont dezelfde is als hier en aanvaard hem dan; of download het certificaat en installeer het als vertrouwd op je eigen toestellen (dan geen waarschuwing). Een TLS-verbinding vraagt ~40 KB geheugen: de controller bedient er één tegelijk en weigert ze als het geheugen krap is (HTTP blijft werken).",
     keyOn:"Elke API-aanroep heeft de header X-API-Key nodig", keyOff:"Optioneel: de API is open op je netwerk", keyCopied:"API-key gekopieerd", keyNew:"Nieuwe API-key aangemaakt",
     keyConfirmRotate:"Een nieuwe API-key aanmaken? Andere clients (scripts, Home Assistant, Prometheus) hebben dan de nieuwe key nodig.",
@@ -1232,9 +1260,8 @@ pelLeft:"Pellets in de bak", pelLearning:"wordt gemeten: vul bij bij het pellet-
     flameSet:"Vlamvermogen (ingesteld)", flameActual:"Vlamvermogen (werkelijk)",
     fanPower:"Ventilatorvermogen", h_fanPower:"Ruwe vermogenswaarde die de kachel naar de kamerventilator stuurt (RAM 0x0A): 0 = uit, 21 / 23 / 25 bij stand 1 / 2 / 3, de waarde hangt af van de stand én het werkelijke vlamvermogen: vlam 1 → 9 / 14 / 19, vlam 2 → 21 / 23 / 25 bij stand 1 / 2 / 3, vlam 3 → 27 bij stand 1. Gemeten op deze kachel; de eenheid is niet gedocumenteerd.",
     fanSet:"Ventilator (ingesteld)", fanActual:"Ventilator (werkelijk)", fanRunsAt:"Draait op {0}", fanRunsLow:"Draait op laag vermogen ({0})", fanRunsPower:"Draait op {0} (vermogen {1})", fanWaitHeat:"Wacht tot de kachel warm genoeg is", fanStopped:"Draait niet", flameMod:"Moduleert: brandt nu op {0}", flameNow:"Brandt nu op {0}", flameOut:"Brandt momenteel niet",
-    bt:"Bluetooth", btOn:"Aan – deelt de radio met WiFi", btOff:"Uit – WiFi heeft de radio voor zich alleen", btRestart:"Herstart nodig om de wijziging toe te passen",
-    btConfirmOff:"Bluetooth uitschakelen? De controller herstart en de iOS-app kan daarna enkel via WiFi verbinden.", btConfirmOn:"Bluetooth inschakelen? De controller herstart.",
-    h_bt:"Bluetooth uitschakelen slaat BLE volledig over bij het opstarten van de controller: geen Bluetooth-advertising of -verbindingen, het Bluetooth-geheugen wordt vrijgegeven en WiFi moet de radio niet meer delen (geen energiebesparende modus nodig). Dat geeft meestal een snellere en stabielere WiFi-verbinding. De iOS-app werkt dan enkel via WiFi. De wijziging wordt toegepast met een herstart van de controller; de kachel blijft gewoon werken.",
+    bt:"Bluetooth (firmware-update)", btOn:"Aan voor een firmware-update – {0}", btOnNoWifi:"Aan – geen WiFi; gaat uit zodra WiFi terug is", btOff:"Uit – 10 min aan met deze schakelaar of 4× op de knop", btUpdating:"Firmware-update via Bluetooth bezig", btGone:"Niet beschikbaar tot de volgende herstart", btMin:"nog {0} min", btOnToast:"Bluetooth 10 min aan", btOffToast:"Bluetooth uit",
+    h_bt:"Bluetooth dient alleen nog voor een firmware-update (scripts/ble_ota_upload.py of ble_ota.py, met de API-key) en staat normaal uit: de Bluetooth-stack neemt ongeveer 50 KB geheugen, te veel naast WiFi en de webapp. Het gaat 10 min aan met deze schakelaar, door 4× op de knop van het bord te drukken of met POST /api/bluetooth?active=true, en vanzelf als WiFi 60 s niet verbonden is (dan tot WiFi terug is). LED1 knippert dubbel blauw zolang het aan is. Tijdens een update gaat het nooit uit.",
     serviceOf:"{0} / 2000 u", tpHour:"Uur", tpMin:"Minuten", tpOff:"OFF", tpDone:"Klaar",
     h_service:"Na 2000 werkingsuren toont de afstandsbediening SERVICE wanneer de kachel uit staat: laat de kachel onderhouden door een erkend servicecentrum. De kachel kan wel verder gebruikt worden.\nHet geprogrammeerde onderhoud moet ook minstens één keer per jaar gebeuren, en vóór het opstarten na een lange periode van stilstand.\nZelf: glas en brandkorf dagelijks, aslade om de 2 dagen, verbrandingskamer en batterijen van de afstandsbediening jaarlijks.\nDealer (jaarlijks): rookgaskamer, rookgasafvoer en -systeem, luchttoevoer, ventilatiesysteem en ventilatoren, elektrische onderdelen, afdichtingen.\nDe getoonde waarde is de intervalteller van de kachel; dat het om de teller voor de SERVICE-melding gaat, is een aanname.",
     h_setPoint:"Bij het bereiken van deze temperatuur schakelt de kachel naar het minimumvermogen (7 – 30 °C). De temperatuur wordt gemeten door de sensor die in het menu MULTICOMFORT van de afstandsbediening gekozen is: afstandsbediening, kachel of wireless sensor.",
@@ -1641,9 +1668,10 @@ $("clearErrors").onclick = async () => {
 let bt = null;
 function renderBt() {
   if (!bt) return;
-  $("btToggle").checked = !!bt.enabled;
-  $("btToggle").disabled = bt.available === false;   // firmware built without Bluetooth (OPB_BLUETOOTH=0)
-  $("btHint").textContent = bt.available === false ? t("btNone") : bt.restartRequired ? t("btRestart") : bt.active ? t("btOn") : t("btOff");
+  $("btToggle").checked = !!bt.active;
+  $("btToggle").disabled = bt.available === false || !!bt.updating;   // firmware built without Bluetooth (OPB_BLUETOOTH=0)
+  $("btHint").textContent = bt.available === false ? t("btNone") : !bt.active ? t("btOff") : bt.updating ? t("btUpdating")
+    : bt.secondsLeft ? t("btOn", t("btMin", Math.ceil(bt.secondsLeft / 60))) : t("btOnNoWifi");
 }
 async function loadBt() { try { bt = (await api("GET", "/api/bluetooth")).data; renderBt(); } catch (_) {} }
 // Telnet (immediate) and API key settings
@@ -1674,8 +1702,32 @@ function renderLeds() {
   $("ledBright").value = l.brightness; $("ledBrightVal").textContent = l.brightness + " %";
   $("ledNight").checked = !!l.night; $("ledNightRow").hidden = !l.night;
   $("ledFrom").value = l.nightFrom; $("ledTo").value = l.nightTo;
+  $("bootBtn").title = t("btnTip"); $("resetBtn").title = t("resetTip");
+  // tooltip / tap: what each LED means now
+  const mean = st => { const k = "ledMean_" + st, v = t(k); return v === k ? st : v; };
+  const tip1 = l.test && l.test.running ? t("ledTipTest") : l.update ? mean("update") : !l.enabled || l.nightActive ? t("ledTipOff") : mean(l.sys);
+  const tip2 = l.test && l.test.running ? t("ledTipTest") : l.update ? mean("update") : !l.enabled || l.nightActive ? t("ledTipOff")
+    : mean(l.stove) + (l.stoveWarning ? " · " + mean("warning") : "");
+  $("led1").title = t("ledTip1", tip1); $("led2").title = t("ledTip2", tip2);
+  $("ledCap").textContent = t("ledCap", t("ledSt_" + l.sys) || l.sys, t("ledSt_" + l.stove) || l.stove) + (l.stoveWarning ? " · " + t("ledSt_warning") : "");
+  const ts = l.test || {};
+  $("ledTestBtn").textContent = t(ts.running ? "ledTestStop" : "ledTestStart");
+  $("ledTestHint").textContent = !ts.running ? t("ledTestHint")
+    : t("ledTestRun", t("ledTestPh_" + ts.phase), ts.lastSound || "–", Math.ceil((ts.secondsLeft || 0) / 60));
+  clearTimeout(ledTestTimer);
+  if (ts.running) ledTestTimer = setTimeout(loadLeds, 2000);   // follow the phase and the last sound
 }
-async function loadLeds() { try { leds = (await api("GET", "/api/leds")).data; } catch (_) { leds = null; } renderLeds(); }
+let ledTestTimer = 0;
+async function loadLeds() {
+  try { const d = (await api("GET", "/api/leds", ledLooks ? null : { looks: 1 })).data; if (d.looks) { ledLooks = {}; d.looks.forEach(x => ledLooks[x.name] = x); } leds = d; ledMirrorSync(d); }
+  catch (_) { leds = null; }
+  renderLeds(); if (leds) ledMirrorStart();
+}
+$("ledTestBtn").onclick = async () => {
+  const on = !(leds && leds.test && leds.test.running);
+  try { leds = await write(t(on ? "ledTestStarted" : "ledTestStopped"), "POST", "/api/leds", { test: on }); } catch (_) {}
+  renderLeds();
+};
 async function saveLeds(p) { try { leds = await write(t("ledSaved"), "POST", "/api/leds", p); } catch (_) {} renderLeds(); }
 $("ledToggle").onchange = e => saveLeds({ enabled: e.target.checked });
 $("ledBright").oninput = e => { $("ledBrightVal").textContent = e.target.value + " %"; };
@@ -1683,6 +1735,143 @@ $("ledBright").onchange = e => saveLeds({ brightness: e.target.value });
 $("ledNight").onchange = e => saveLeds({ night: e.target.checked });
 $("ledFrom").onchange = e => saveLeds({ nightFrom: e.target.value });
 $("ledTo").onchange = e => saveLeds({ nightTo: e.target.value });
+// ---------- LED mirror: the two WS2812 on the board render, doing what the real ones do ----------
+// Same logic as src/statusLed.h (ledRender): the colour table comes from the firmware (/api/leds?looks=1),
+// the 2 s patterns run on the controller's clock (ms), the states come with every poll (2 s while the
+// card is on screen). Short overlays of the button are not shown.
+let ledLooks = null, ledSync = null, ledPrevUpd = null, ledRate = 0, ledMirrorOn = false, ledPollTimer = 0;
+const LED_YELLOW = [255, 200, 0];
+function ledHueJs(h) {
+  h %= 1536; const f = h & 255, s = h >> 8;
+  return [[255, f, 0], [255 - f, 255, 0], [0, 255, f], [0, 255 - f, 255], [f, 0, 255], [255, 0, 255 - f]][s];
+}
+function ledLookAt(name, step) {
+  const l = ledLooks && ledLooks[name]; if (!l) return null;
+  return (l.pattern & (0x8000 >> step)) ? l.rgb : (l.alt || null);
+}
+// [rgb or null, intensity 0 - 1] per LED at controller time ms
+function ledFrame(l, ms) {
+  const step = Math.floor(ms / 125) & 15, b = (l.brightness || 25) / 100, b50 = Math.max(b, 0.5), since = ms - ledSync.ms;
+  const bb = Math.max(b, 0.25);   // the button's feedback: at least 25 %
+  if (l.hold === 2) {
+    const left = Math.max(0, (l.resetInMs || 0) - since), per = 100 + left / 10, on = ms % per < per / 2;
+    return [[on ? [255, 120, 0] : null, bb], [on ? [255, 120, 0] : null, bb]];
+  }
+  if (l.hold === 1 || (l.confirmMs && since < l.confirmMs)) return [[[255, 255, 255], bb], [null, bb]];
+  const u = l.update;
+  if (u) {
+    const age = (ms - ledSync.ms), phaseAge = u.phaseAgeMs + age;
+    if (u.phase === "failed" && phaseAge < 1800) { const on = Math.floor(phaseAge / 300) % 2 === 0; return [[on ? [255, 0, 0] : null, b50], [on ? [255, 0, 0] : null, b50]]; }
+    if (u.phase === "done") return [[[0, 255, 0], b50], [[0, 255, 0], b50]];
+    if (u.phase === "writing") {
+      const p = u.total ? Math.min(1, (u.done + ledRate * age / 1000) / u.total) : 0;
+      const one = [[Math.round(255 * (1 - p)), Math.round(255 * p), 0], b50];
+      if (u.dataAgeMs + age > 2000 && ledRate === 0) return [one, [[255, 120, 0], b50]];
+      const per = ledRate > 0 ? u.chunk / ledRate * 1000 : 0;   // ms between blips
+      return [one, [per && (ms % per) < 40 ? [255, 255, 255] : null, b50]];
+    }
+    const t = ms % 2000, w = Math.round((t < 1000 ? t : 2000 - t) * 255 / 1000);
+    return [[[255, 0, 0], b50], [[w, w, w], b50]];
+  }
+  const ts = l.test || {};
+  if (ts.running) {
+    if (ts.pressMs && ms - ledSync.ms < ts.pressMs) return [[[255, 255, 255], b50], [[255, 255, 255], b50]];
+    const t = (ts.elapsedMs + ms - ledSync.ms) % 20000;
+    if (t < 6000) return [[ledHueJs(Math.floor(t * 1536 / 6000)), b50], [null, b50]];
+    if (t < 12000) return [[null, b50], [ledHueJs(Math.floor((t - 6000) * 1536 / 6000)), b50]];
+    if (t < 16000) { const c = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]][Math.floor((t - 12000) / 1000)]; return [[c, b50], [c, b50]]; }
+    const h = Math.floor((t - 16000) * 1536 / 4000); return [[ledHueJs(h), b50], [ledHueJs(h + 768), b50]];
+  }
+  if (!l.enabled || l.nightActive) return [[null, b], [null, b]];
+  const one = [l.buttonMs && since < l.buttonMs ? [255, 255, 255] : ledLookAt(l.sys, step), b];
+  let two;
+  const wl = ledLooks && ledLooks.warning;
+  if (l.stoveWarning && wl && (wl.pattern & (0x8000 >> step))) two = [LED_YELLOW, 1];
+  else if (l.stove === "standby") {
+    const t = ms % 6000, tri = t < 3000 ? t : 6000 - t, pct = 4 + (tri * tri / 3000) * 26 / 3000;
+    two = [ledLooks && ledLooks.standby ? ledLooks.standby.rgb : LED_YELLOW, b * pct / 100];
+  } else two = [ledLookAt(l.stove, step), b];
+  return [one, two];
+}
+function ledPaint(el, rgb, k) {
+  if (!rgb || k <= 0) { el.style.background = ""; el.style.boxShadow = ""; el.classList.remove("on"); return; }
+  const v = 0.3 + 0.7 * Math.min(1, k / 0.4);   // 40 % brightness (the driver's cap of 100 %) looks full here
+  const c = rgb.map(x => Math.round(x * v)), css = `rgb(${c[0]},${c[1]},${c[2]})`;
+  el.classList.add("on"); el.style.background = css;
+  el.style.boxShadow = `0 0 ${Math.round(4 + 10 * v)}px ${Math.round(2 + 4 * v)}px rgba(${rgb[0]},${rgb[1]},${rgb[2]},${(0.35 + 0.5 * v).toFixed(2)})`;
+}
+function ledMirrorTick() {
+  if (!ledMirrorOn || document.hidden || !leds || !ledSync) { ledMirrorOn = false; return; }
+  const ms = ledSync.ms + (performance.now() - ledSync.t);
+  const [a, b] = ledFrame(leds, ms);
+  ledPaint($("led1"), a[0], a[1]); ledPaint($("led2"), b[0], b[1]);
+  requestAnimationFrame(ledMirrorTick);
+}
+function ledMirrorStart() { if (ledMirrorOn) return; ledMirrorOn = true; requestAnimationFrame(ledMirrorTick); }
+function ledMirrorSync(d) {
+  const t = performance.now();
+  if (d.update && d.update.phase === "writing" && ledPrevUpd && d.update.done >= ledPrevUpd.done) {
+    const dt = (t - ledPrevUpd.t) / 1000; if (dt > 0.3) ledRate = (d.update.done - ledPrevUpd.done) / dt;
+  } else if (!d.update) ledRate = 0;
+  if (d.update) ledPrevUpd = { done: d.update.done, t };
+  ledSync = { ms: d.ms, t };
+}
+// poll while the card is on screen
+const ledObs = "IntersectionObserver" in window ? new IntersectionObserver(es => {
+  const vis = es.some(e => e.isIntersecting);
+  clearInterval(ledPollTimer);
+  if (vis) { ledPollTimer = setInterval(() => { if (!document.hidden && !offline) loadLeds(); }, 2000); ledMirrorStart(); }
+}) : null;
+if (ledObs) ledObs.observe($("ledBoard"));
+for (const id of ["led1", "led2"]) $(id).onclick = () => { if ($(id).title) toast($(id).title); };   // touch: no hover
+document.addEventListener("visibilitychange", () => { if (!document.hidden && leds) ledMirrorStart(); });
+// ---------- the BOOT button on the render: the board's button, pressed from the web app ----------
+// POST /api/button down / hold (every 0.4 s) / up, one after the other (an "up" never overtakes its
+// "down"); the firmware decodes it like the real button (1x - 5x, hold, full reset after 8 s).
+let btnDown = false, btnKeep = 0, btnKey = null, btnChain = Promise.resolve(), ledFast = 0;
+function btnSend(action) {
+  btnChain = btnChain.then(async () => {
+    if (btnKey === null) btnKey = await bkKey();
+    try {
+      const r = await fetch("/api/button?action=" + action, { method: "POST", headers: btnKey ? { "X-API-Key": btnKey } : {} });
+      const d = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((d && (d.error || d.result)) || ("HTTP " + r.status));
+    } catch (e) { if (btnDown) toast(t("btnFailed", e.message), true); btnRelease(true); }
+  });
+  return btnChain;
+}
+function ledFastPoll(on) {
+  clearInterval(ledFast); ledFast = 0;
+  if (on) ledFast = setInterval(() => { if (!document.hidden) loadLeds(); }, 300);
+}
+function btnPress(e) {
+  if (e) e.preventDefault();
+  if (btnDown) return;
+  btnDown = true; $("bootBtn").classList.add("down");
+  btnSend("down");
+  btnKeep = setInterval(() => btnSend("hold"), 400);
+  ledFastPoll(true);
+}
+function btnRelease(silent) {
+  if (!btnDown) return;
+  btnDown = false; clearInterval(btnKeep); $("bootBtn").classList.remove("down");
+  if (silent !== true) btnSend("up");
+  setTimeout(() => { if (!btnDown) ledFastPoll(false); }, 3000);   // the presses are decoded 0.4 s after the last one
+}
+{
+  const b = $("bootBtn");
+  b.addEventListener("pointerdown", e => { b.setPointerCapture(e.pointerId); btnPress(e); });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => btnRelease());
+  b.addEventListener("keydown", e => { if ((e.key === " " || e.key === "Enter") && !e.repeat) btnPress(e); });
+  b.addEventListener("keyup", e => { if (e.key === " " || e.key === "Enter") btnRelease(); });
+  b.addEventListener("contextmenu", e => e.preventDefault());   // a long touch is a hold, not a menu
+  window.addEventListener("blur", () => btnRelease());
+  // RESET: the same restart as the Device card (asks first, sends the API key)
+  const r = $("resetBtn");
+  r.addEventListener("pointerdown", () => r.classList.add("down"));
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) r.addEventListener(ev, () => r.classList.remove("down"));
+  r.addEventListener("click", () => { r.classList.remove("down"); $("restart").click(); });
+}
 // ---------- HTTPS (port 443, self-signed certificate made on the controller) ----------
 let httpsState = null;
 function renderHttps() {
@@ -1787,8 +1976,7 @@ $("keyRotate").onclick = async () => {
 
 $("btToggle").onchange = async e => {
   const on = e.target.checked;
-  if (!confirm(on ? t("btConfirmOn") : t("btConfirmOff"))) { e.target.checked = !on; return; }
-  try { bt = await write(t("restarting"), "POST", "/api/bluetooth", { enabled: on, restart: true }); renderBt(); }
+  try { bt = await write(t(on ? "btOnToast" : "btOffToast"), "POST", "/api/bluetooth", { active: on }); renderBt(); }
   catch (_) { e.target.checked = !on; }
 };
 // ---------- firmware update over HTTP (POST /api/update, streamed) ----------
@@ -2558,7 +2746,8 @@ $("auditRefresh").onclick = loadAudit;
 // ---------- Buzzer (S3 board; the DevKit answers 404 and the card stays hidden) ----------
 let bz = null;
 // event, text key (data-i: a language switch translates them in place)
-const BZ_EVENTS = [["button", "bzEvButton"], ["success", "bzEvSuccess"], ["reserve", "bzEvReserve"], ["countdown", "bzEvCountdown"], ["alarm", "bzEvAlarm"]];
+const BZ_EVENTS = [["button", "bzEvButton"], ["boot", "bzEvBoot"], ["updateStart", "bzEvUpdStart"], ["success", "bzEvSuccess"], ["updateFailed", "bzEvUpdFailed"], ["bluetoothOn", "bzEvBtOn"], ["bluetoothOff", "bzEvBtOff"], ["reserve", "bzEvReserve"], ["countdown", "bzEvCountdown"], ["alarm", "bzEvAlarm"]];
+// firmware without an event (older version): its row is left out
 function renderBuzzer() {
   $("bzCard").hidden = !bz; if (!bz) return;
   $("bzToggle").checked = !!bz.enabled; $("bzToggle").setAttribute("aria-label", t("bzTitle"));
@@ -2568,7 +2757,8 @@ function renderBuzzer() {
   $("bzHint").textContent = bz.muted ? t("bzMuted") : bz.playing ? t("bzPlaying", bz.playing) : q.now ? t("bzQuietNow") : t("bzIdle");
   const box = $("bzEvents"); box.innerHTML = "";
   for (const [ev, key] of BZ_EVENTS) {
-    const e = (bz.events || {})[ev] || {}, label = () => t(key);
+    if (!(bz.events || {})[ev]) continue;
+    const e = bz.events[ev], label = () => t(key);
     const cb = el("input"); cb.type = "checkbox"; cb.checked = !!e.enabled; cb.setAttribute("aria-label", label());
     cb.onchange = () => bzSet({ [ev]: cb.checked });
     const sel = el("select"); for (const p of bz.presets || []) { const o = el("option", "", p); o.value = p; sel.appendChild(o); }

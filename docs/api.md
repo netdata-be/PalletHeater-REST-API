@@ -24,7 +24,7 @@ The HTTP REST API of the controller. The OpenAPI 3 specification is [openapi.jso
   | `503` | While the controller installs a firmware from GitHub (`/api/firmware`): `{"error":"Firmware update in progress - try again later","firmwareUpdate":true,"progress":42,"retryAfter":30}` with a `Retry-After: 30` header. The TLS download needs most of the memory, so every route except `/api/firmware`, `/api/health` and the status page `/update` is refused (`/` and `/app` get a small HTML page that reloads itself; after the restart the download runs with a minimal server that answers only `/update`, `/` and `/api/firmware`, see [debugging.md](debugging.md)) until the controller restarts on the new firmware (or the install fails). |
 
 - **Caching:** `/api/state`, `/metrics`, `GET /api/timers` and (on the main screen) `/api/remote` are served from a cache that a background task keeps up to date with a **read planner**: every value has its own interval (one table in `src/stoveCache.h`, live with `GET /api/plan`), e.g. the stove state every second, fumes, auger and fume fan every 2 s while the stove is active, the active error every 5 s (the stove acts on an error only after ~55 s), the actual flame power every 30 s, the room temperatures every 60 s, settings every 10 – 60 s, each timer program at least every 60 s, error memory and counters every 5 – 10 min, the stove's firmware version and serial number at a (re)connect of the serial link. A register is read again at once after a write to it; while the remote control shows a menu its settings (and in the chrono menu the timers) are read every few seconds, and once more when it returns to the main screen. Spare bus time (up to 75 % of the bus by default, settable with `POST /api/plan`) refreshes settings and timers more often. Other endpoints talk to the stove directly, so each call takes a few serial round trips.
-- **Bus locking:** the serial bus is shared with the background sensor task and BLE. Every endpoint that talks to the stove takes the bus lock first, so requests are handled one at a time on the bus. Commands go first: while a request (web, MQTT, telnet, Bluetooth) waits for the bus, the background reads hand it over before their next register, also in the middle of a group, and start nothing new until it is done. A command so waits for one register at most (~40 ms; measured: a one-register request in 101 ms median, 149 ms max, HTTP included). `GET /api/plan` → `handedOver` counts these hand-overs.
+- **Bus locking:** the serial bus is shared with the background sensor task. Every endpoint that talks to the stove takes the bus lock first, so requests are handled one at a time on the bus. Commands go first: while a request (web, MQTT, telnet) waits for the bus, the background reads hand it over before their next register, also in the middle of a group, and start nothing new until it is done. A command so waits for one register at most (~40 ms; measured: a one-register request in 101 ms median, 149 ms max, HTTP included). `GET /api/plan` → `handedOver` counts these hand-overs.
 - **Retries:** every serial read and write is retried up to 3 times by the firmware before an endpoint reports a `500`. Clients do not need their own retry logic. Failures and retries are counted in `/metrics` (`stove_serial_read_errors_total`, `stove_serial_write_errors_total`, `stove_serial_retries_total`).
 
 ## Authentication
@@ -98,7 +98,8 @@ scrape_configs:
 | `GET` `POST` | [`/api/wifi`](#apiwifi) | WiFi status, network, hostname and DHCP / static IP |
 | `GET` | [`/api/wifi/scan`](#apiwifi) | WiFi networks in range |
 | `GET` `POST` | [`/api/telnet`](#apitelnet) | Enable / disable the telnet menu |
-| `GET` `POST` | [`/api/leds`](#apileds) | Status LEDs of the board: on / off, brightness, night (board only) |
+| `GET` `POST` | [`/api/leds`](#apileds) | Status LEDs of the board: on / off, brightness, night, hardware test, what they show (board only) |
+| `POST` | [`/api/button`](#apibutton) | The board's button pressed from the web app: down / hold / up (board only) |
 | `GET` `POST` | [`/api/https`](#apihttps) | HTTPS on port 443: state, certificate, on / off, new key |
 | `GET` `POST` | [`/api/auth`](#authentication) | API key status, require, rotate |
 | `POST` | [`/api/update`](debugging.md#post-apiupdate) | Firmware update over HTTP |
@@ -162,7 +163,7 @@ curl http://openpelletbridge.local/api/state
 |---|---|
 | `stoveState` | Numeric state, label and `poweredOn` flag. See [stove states](#stove-states). |
 | `flame.power` / `flame.actual` | Set flame power (EEPROM `0x7F`) and the power the stove actually runs at (RAM `0x34`); when the set point is reached the stove modulates down, e.g. set 2, actual 1. |
-| `bluetooth` | `true` when BLE is running on the controller (see [`/api/bluetooth`](#apibluetooth)). |
+| `bluetooth` | `true` while Bluetooth is on for a firmware update (see [`/api/bluetooth`](#apibluetooth)). |
 | `hydro` | `{ "Pressure", "Temp" }`, only present when hydro mode is enabled in `/config.txt` on SPIFFS. |
 | `temperatures.room` | Room temperature as used by the stove (RAM `0x01`). Comes from the sensor selected in the MULTICOMFORT menu (remote control, stove or wireless sensor); without contact with the remote / wireless sensor for more than 4 minutes the stove falls back to its own sensor. The MULTICOMFORT register is not known yet. |
 | `wirelessSensor` | Installer setting *INSTELL WIRELESS* (bit 0 of RAM `0xB6`): `on` / `off` = external wireless temperature sensor enabled, `unknown` until the first read. Read-only: it can only be changed on the remote control, see [docs/discovered-values.md](discovered-values.md#instell-wireless-wireless-temperature-sensor). |
@@ -620,14 +621,19 @@ curl http://openpelletbridge.local/api/audit
 
 ### `/api/bluetooth`
 
-Bluetooth (BLE) can be switched off to give WiFi the radio to itself. A firmware built without Bluetooth ([`-DOPB_BLUETOOTH=0`](development.md#building-and-uploading)) answers `"available":false` and refuses `enabled=true` (409). The setting is stored in NVS and applied at the next boot: with BLE off, `setupBLE()` and `bleLoop()` are skipped, the BT controller memory is released and WiFi modem sleep is disabled. The iOS app then only works via WiFi.
+Bluetooth (BLE) only serves a firmware update ([BLE_API.md](../BLE_API.md), [scripts/ble_ota_upload.py](../scripts/ble_ota_upload.py), [ble_ota.py](../ble_ota.py)) and is **off** normally: the BLE stack takes about 50 KB of memory while it runs (S3 board: ~80 KB free without it, ~30 KB with it), too much next to WiFi and the web app. It goes on:
+
+- for 10 min with `POST /api/bluetooth?active=true`, the web app (*Device* → Bluetooth), the telnet menu or by pressing the button on the board 4 times (4× again: off);
+- by itself when WiFi has not been connected for 60 s (recovery without a network), until WiFi is back.
+
+The 10 min start again with every update packet; it never switches off during an update. LED1 shows a blue double flash while it is on. A network update (espota, `/api/update`) stops Bluetooth first and gives its memory to WiFi: then it is not available until the next restart (`409`). Not stored: Bluetooth is off at every start. A firmware built without Bluetooth ([`-DOPB_BLUETOOTH=0`](development.md#building-and-uploading), the DevKit) answers `"available":false` and refuses `active=true` (409).
 
 ```bash
 curl http://openpelletbridge.local/api/bluetooth
-# {"enabled":true,"active":true,"restartRequired":false}
+# {"available":true,"active":false}
 
-curl -X POST "http://openpelletbridge.local/api/bluetooth?enabled=false&restart=true"
-# {"result":"success - restarting","enabled":false,"active":true,"restartRequired":true}
+curl -X POST "http://openpelletbridge.local/api/bluetooth?active=true"
+# {"result":"success","available":true,"active":true,"reason":"API 192.168.1.20","secondsLeft":600,"client":false,"updating":false}
 ```
 
 | Parameter | Values |
@@ -683,7 +689,7 @@ curl -X POST "http://openpelletbridge.local/api/buzzer?stop=1"
 | `volume` | `0` – `100` (%; 100 = 50 % PWM duty, the loudest) |
 | `quiet`, `quietFrom`, `quietTo` | Quiet hours on / off, from / to `HH:MM` local time (across midnight when from > to) |
 | `quietAlarms` | `true`: alarm and countdown still sound in the quiet hours |
-| `<event>` | `true` / `false` per event: `button`, `success`, `reserve`, `countdown`, `alarm` |
+| `<event>` | `true` / `false` per event: `button`, `success`, `reserve`, `countdown`, `alarm`, `updateStart`, `updateFailed`, `boot`, `bluetoothOn`, `bluetoothOff` |
 | `<event>Preset` | The sound of the event, one of `presets`, e.g. `alarmPreset=siren` |
 | `play` | Play a preset now (a test: also when the buzzer is off or in quiet hours; a repeating preset 3 times) |
 | `test` | Play the sound of an event (after the settings in the same request); `countdown` plays a 12 s countdown |
@@ -694,12 +700,17 @@ Only the given parameters change; the answer is the state as with GET, plus `res
 | Event | When | Default |
 |---|---|---|
 | `button` | Short press of the button on the board (while an error sounds: silences it instead) | `click` |
-| `success` | A new firmware is confirmed after an update (2 min running with WiFi, [rollback](debugging.md)) | `rising` |
+| `success` | A firmware update is written, right before the restart; and again when the new firmware is confirmed (2 min running with WiFi, [rollback](debugging.md)) | `rising` |
 | `reserve` | The stove's pellet reserve alarm starts (`lowPalletAlarm`) | `two_tone` |
 | `countdown` | The stove counts down to act on an error (RAM 0x30, ~55 s): a beep every second, every 0.5 s in the last 10 s, every 0.25 s in the last 5 s. Not for errors shorter than 5 s and not in the start-up check (state 1) | `tick` |
 | `alarm` | Alarm state (8 – 10), a confirmed error, or pellets used up: repeats until it clears or is silenced | `alarm` |
+| `updateStart` | A firmware update starts writing (ArduinoOTA, `/api/update`, GitHub, Bluetooth) | `long` |
+| `updateFailed` | A firmware update stopped with an error | `falling` |
+| `boot` | End of a normal start (not after a crash, watchdog or brown-out) | `happy` |
+| `bluetoothOn` | Bluetooth switched on for a firmware update ([`/api/bluetooth`](#apibluetooth): button 4×, web app, without WiFi) | `chime` |
+| `bluetoothOff` | Bluetooth switched off again (not when a network update stops it) | `falling` |
 
-A higher event interrupts a lower one (alarm > countdown > reserve > success > button); a test plays above all.
+A higher event interrupts a lower one (alarm > countdown > reserve > success > button); a test plays above all, the update and start-up sounds too. The update and start-up sounds stay silent in the quiet hours. A controller that saved its buzzer settings before `updateStart`, `updateFailed`, `boot`, `bluetoothOn` and `bluetoothOff` existed gets them switched on.
 
 ### `/api/loxone`
 
@@ -755,7 +766,7 @@ curl http://openpelletbridge.local/api/loxone/find
 
 ### `/api/wifi`
 
-WiFi status, the WiFi network and the IP settings. Hostname and IP settings are stored in NVS (shared with the BLE and telnet menus) and take effect after a restart; a network change is done right away. Without any working network, hold the reset button 5 s for the WiFiManager portal.
+WiFi status, the WiFi network and the IP settings. Hostname and IP settings are stored in NVS (shared with the telnet menu) and take effect after a restart; a network change is done right away. Without any working network, hold the reset button 5 s for the WiFiManager portal.
 
 ```bash
 curl http://openpelletbridge.local/api/wifi
@@ -803,28 +814,77 @@ curl -X POST "http://openpelletbridge.local/api/leds?brightness=10&night=true&ni
 | `enabled` | `true` / `false` (default `true`) |
 | `brightness` | 1 – 100 (default 25) |
 | `night`, `nightFrom`, `nightTo` | LEDs off from `nightFrom` to `nightTo` (hours 0 – 23, default off, 22 – 7) |
+| `test` | `true` / `false`: hardware test (below); not stored, other parameters are ignored with it |
 
-Only the given parameters change. Colours and patterns (one table in src/statusLed.h; patterns repeat every 2 s):
+**LED mirror in the web app.** The LED card shows the render of the board (`/board.webp`, public, from [hardware/img/pcb-top.png](../hardware/img/pcb-top.png)) with both LEDs doing what the real ones do, polled every 2 s while the card is on screen (0.3 s while the button is pressed). A tooltip (a tap on a phone) says what each LED means now. For it `GET /api/leds` also answers:
+
+| Field | |
+|---|---|
+| `ms` | The controller's clock (`millis()`): the 2 s patterns run on it |
+| `hold` | The button: `0`, `1` held (LED1 white), `2` the full reset counting down (both amber, faster towards the end; `resetInMs` until the reset) |
+| `confirmMs`, `buttonMs` | Left of the short white blink on LED1 after 2× / 3× / 4× and after a press |
+| `update` | During a firmware update: `phase` (`waiting`, `writing`, `done`, `failed`), `done`, `total`, `dataAgeMs`, `phaseAgeMs`, `chunk` (bytes per blip on LED2) |
+| `test.elapsedMs`, `test.pressMs` | Where the hardware test is in its 20 s cycle; left of the white flash after a press |
+| `looks` | Only with `?looks=1`: the colour table of the firmware, per state `name`, `rgb`, `pattern` (16 steps of 125 ms, bit 15 first), `alt` (the colour where the pattern is 0) |
+
+The BOOT button on the render is the board's button ([`/api/button`](#apibutton)); RESET restarts the controller after a confirmation (as *Restart*).
+
+### `/api/button`
+
+The board's button (BOOT / IO0), pressed from the web app or a script: `POST /api/button?action=down`, then `action=hold` at least every 1.5 s while it stays down, then `action=up`. The firmware decodes it together with the real button ([src/boardButton.h](../src/boardButton.h)): 1× click / silence an alarm / clear the red error, 2× LEDs on / off, 3× buzzer on / off, 4× Bluetooth for a firmware update, 5× hardware test, held 3 s the full reset counts down, **8 s full reset** (WiFi settings and SPIFFS erased). Without a `hold` for 1.5 s the button is released by itself, so a lost connection never holds it into a reset. Always needs the API key (`X-API-Key`), also when the rest of the API is open. Board only (`404` on the DevKit).
+
+```bash
+curl -X POST -H "X-API-Key: $KEY" "http://openpelletbridge.local/api/button?action=down"
+# {"result":"success","pressed":true,"stage":"down","resetInMs":0}
+curl -X POST -H "X-API-Key: $KEY" "http://openpelletbridge.local/api/button?action=up"
+```
+
+`stage`: `idle`, `down`, `held` (≥ 1 s), `countdown` (≥ 3 s, `resetInMs` until the full reset), `done`.
+
+**Firmware update.** While an update runs, the normal LED states (and the settings, the night hours, the hardware test) pause and the LEDs show its progress: LED1 starts red and turns green with the progress (yellow / orange half way); LED2 gives a white blip per 32 KB written (Bluetooth: per 4 KB), so its blink rate is the speed, and turns amber when no data came for 2 s. Before the data starts (GitHub check, connecting) LED1 is red and LED2 breathes white. Right before the restart both are green; a failed update flashes both red 3 times. The buzzer plays the `updateStart` event when the writing starts (default `long`), `success` right before the restart (default `rising`) and `updateFailed` when the update fails (default `falling`), see [`/api/buzzer`](#apibuzzer). The restart waits for the success sound.
+
+**Start-up.** At the end of a normal start the buzzer plays the `boot` event (default `happy`, a short major arpeggio), not after a crash, watchdog or brown-out.
+
+**Hardware test** (bring-up of the board; also in the web app's LED card, or press the button 5 times). Both LEDs run through their colours, over the states, the LED settings and the night hours, at least at 50 % brightness, in a 20 s cycle:
+
+| Time | LED1 | LED2 |
+|---|---|---|
+| 0 – 6 s | rainbow (red → yellow → green → cyan → blue → magenta) | off |
+| 6 – 12 s | off | rainbow |
+| 12 – 16 s | red, green, blue, white (1 s each) | the same |
+| 16 – 20 s | rainbow | rainbow, half a wheel ahead |
+
+Every press of the button flashes both LEDs white and plays the next buzzer sound (`click`, `beep`, … `siren`, `william_tell`, `happy`, then from the start; a press cuts a sound short), also with the buzzer off or in the quiet hours; the presses do nothing else meanwhile (no click, no LEDs / buzzer toggle). Holding the button 1 – 3 s stops the test, longer still counts down to the full reset. A chime marks the start, a falling tone the end; it ends by itself 5 min after the last press. While it runs, `GET` shows it under `test`:
+
+```bash
+curl -X POST "http://openpelletbridge.local/api/leds?test=true"
+curl http://openpelletbridge.local/api/leds
+# {..., "test":{"running":true,"phase":"led2Rainbow","secondsLeft":284,"lastSound":"double","soundsTotal":12}}
+curl -X POST "http://openpelletbridge.local/api/leds?test=false"
+```
+
+Only the given parameters change. Colours and patterns (one table in src/statusLed.h; patterns repeat every 2 s). Green means all is well, blue is only used for Bluetooth, red for an error or alarm:
 
 | LED | State (`sys` / `stove`) | Colour | Pattern |
 |---|---|---|---|
-| LED1 system | `booting` | blue | solid, from the start until WiFi is known |
-| | `connecting` | blue | 1 s on / 1 s off: WiFi (re)connecting |
+| LED1 system | `booting` | white | solid, from the start until WiFi is known |
+| | `connecting` | yellow | 1 s on / 1 s off: WiFi (re)connecting |
 | | `portal` | purple | double flash: config portal (access point) |
+| | `bluetooth` | blue | double flash: Bluetooth on for a firmware update ([`/api/bluetooth`](#apibluetooth)) |
 | | `connected` | green | solid |
-| | `update` | cyan | 4 Hz: firmware update (GitHub, `/api/update`, espota, Bluetooth) |
+| | `update` | both LEDs | firmware update (GitHub, `/api/update`, espota, Bluetooth): progress on LED1 (red → green), speed on LED2 (white blips, amber = stalled), see below |
 | | `error` | red | double flash: the last restart was a crash, watchdog or brown-out, or an update was rolled back; a short press of the button clears it |
 | | button pressed | white | 150 ms |
 | | reconnect, full reset | amber | short flashes |
 | LED2 stove | `off` | – | stove off, or not read yet |
-| | `standby` | green | 125 ms blip every 2 s |
+| | `standby` | yellow | breathing: 3 s up, 3 s down, dimmed to 4 – 30 % of the brightness, never dark |
 | | `starting` | orange | 1 s on / 1 s off: starting, pellet loading, ignition |
-| | `working` | orange | solid |
-| | `cleaning` | blue | solid: brazier cleaning |
-| | `extinguishing` | blue | 1 s on / 1 s off: final cleaning |
+| | `working` | green | solid: burning |
+| | `cleaning` | green, white | green with a white blip every 2 s: brazier cleaning |
+| | `extinguishing` | green, orange | 1 s green / 1 s orange: final cleaning |
 | | `alarm` | red | 4 Hz: alarm state, a stove error (`currentError`), pellets used up |
 | | `linkDown` | magenta | 1 s on / 1 s off: the stove does not answer |
-| | warning (`stoveWarning`) | yellow | double flash in the first 0.5 s of every 2 s, over the state: pellet reserve running, an error counting down (`pendingError`), remote sensor not used |
+| | warning (`stoveWarning`) | yellow | two hard flashes at full brightness in the first 0.5 s of every 2 s, the state in between and after: pellet reserve running, an error counting down (`pendingError`), remote sensor not used |
 
 ### `/api/https`
 

@@ -30,7 +30,7 @@ bool fwInstallBusy();             // fwUpdate.h
 enum LedState : uint8_t {
     LS_OFF,
     // LED1, system
-    LS_BOOT, LS_CONNECTING, LS_PORTAL, LS_CONNECTED, LS_UPDATE, LS_ERROR,
+    LS_BOOT, LS_CONNECTING, LS_PORTAL, LS_CONNECTED, LS_UPDATE, LS_ERROR, LS_BLUETOOTH,
     // LED2, stove
     LS_STANDBY, LS_STARTING, LS_WORKING, LS_CLEANING, LS_EXTINGUISHING, LS_ALARM, LS_LINK_DOWN,
     // overlays
@@ -39,25 +39,28 @@ enum LedState : uint8_t {
 };
 // Patterns: 16 steps of 125 ms (2 s), bit 15 first, 1 = lit
 static const uint16_t LP_SOLID = 0xFFFF, LP_SLOW = 0xFF00, LP_FAST = 0xAAAA, LP_DOUBLE = 0xA000, LP_BLIP = 0x8000;
-struct LedLook { const char* name; uint8_t r, g, b; uint16_t pattern; };
+// r g b where the pattern is 1; ar ag ab where it is 0 (0, 0, 0: off)
+struct LedLook { const char* name; uint8_t r, g, b; uint16_t pattern; uint8_t ar, ag, ab; };   // ar ag ab left out: 0
 // The one table of colours and patterns (docs/api.md, GET /api/leds). Calm while all is well:
-// solid or off; blinking means something is in progress or needs attention.
+// solid or off; blinking means something is in progress or needs attention. Green = all is
+// well, blue = Bluetooth only (30/11/2026), red = an error or alarm.
 static const LedLook LED_LOOK[LS_COUNT] = {
     {"off",            0,   0,   0,   0},
-    {"booting",        0,   0,   255, LP_SOLID},    // blue: start-up, until WiFi is known
-    {"connecting",     0,   0,   255, LP_SLOW},     // blue, 1 s on / 1 s off: WiFi (re)connecting
+    {"booting",        255, 255, 255, LP_SOLID},    // white: start-up, until WiFi is known
+    {"connecting",     255, 200, 0,   LP_SLOW},     // yellow, 1 s on / 1 s off: WiFi (re)connecting
     {"portal",         160, 0,   255, LP_DOUBLE},   // purple double flash: config portal (access point)
     {"connected",      0,   255, 0,   LP_SOLID},    // green: WiFi connected
-    {"update",         0,   200, 255, LP_FAST},     // cyan, 4 Hz: firmware update running
+    {"update",         0,   200, 255, LP_FAST},     // firmware update running: drawn as progress on both LEDs (ledUpdateDraw)
     {"error",          255, 0,   0,   LP_DOUBLE},   // red double flash: crash, brown-out or rollback at start (button clears)
-    {"standby",        0,   255, 0,   LP_BLIP},     // green blip every 2 s: stove in standby
+    {"bluetooth",      0,   0,   255, LP_DOUBLE},   // blue double flash: Bluetooth on for a firmware update (bleOta.h)
+    {"standby",        255, 200, 0,   LP_SOLID},    // yellow, breathing (ledStoveDraw): 3 s up, 3 s down, dimmed to 30 %, never off
     {"starting",       255, 70,  0,   LP_SLOW},     // orange, 1 s on / off: starting, pellet loading, ignition
-    {"working",        255, 70,  0,   LP_SOLID},    // orange: working
-    {"cleaning",       0,   80,  255, LP_SOLID},    // blue: brazier cleaning
-    {"extinguishing",  0,   80,  255, LP_SLOW},     // blue, 1 s on / off: final cleaning
+    {"working",        0,   255, 0,   LP_SOLID},    // green: burning
+    {"cleaning",       255, 255, 255, LP_BLIP,  0, 255, 0},     // green with a white blip every 2 s: brazier cleaning
+    {"extinguishing",  0,   255, 0,   LP_SLOW, 255, 70, 0},     // green / orange, 1 s each: final cleaning
     {"alarm",          255, 0,   0,   LP_FAST},     // red, 4 Hz: alarm, stove error, pellets used up
     {"linkDown",       255, 0,   128, LP_SLOW},     // magenta, 1 s on / off: the stove does not answer
-    {"warning",        255, 200, 0,   LP_DOUBLE},   // yellow double flash in the first 0.5 s of every 2 s, over the stove state
+    {"warning",        255, 200, 0,   LP_DOUBLE},   // two hard yellow flashes at full brightness in the first 0.5 s of every 2 s, the stove state in between
     {"button",         255, 255, 255, LP_SOLID},    // white 150 ms: button pressed
     {"flash",          255, 120, 0,   LP_SOLID},    // amber: onboardLED.flash() (reconnect, full reset)
 };
@@ -82,13 +85,20 @@ static volatile uint8_t ledHold = 0;
 static volatile uint32_t ledResetAt = 0, ledConfirmUntil = 0;
 static volatile uint16_t ledFlashOn = 0, ledFlashOff = 0;
 static esp_timer_handle_t ledTimer = nullptr;
+// Hardware test (POST /api/leds?test=true, or the button 5x; statusLedApi.h): both LEDs run
+// through their colours over the states, settings and night hours; every button press plays
+// the next buzzer sound (boardButton.h). Ends by itself LED_TEST_MS after the last press.
+static const uint32_t LED_TEST_MS = 5UL * 60 * 1000, LED_TEST_CYCLE_MS = 20000;
+static volatile bool ledTestActive = false;
+static volatile uint32_t ledTestStart = 0, ledTestUntil = 0, ledTestPressUntil = 0;
 
 static inline bool ledBefore(uint32_t now, uint32_t until) { return (int32_t)(until - now) > 0; }
-// LED1 by priority: update, config portal, error, WiFi
+// LED1 by priority: update, config portal, Bluetooth on, error, WiFi
 static uint8_t ledSysState()
 {
     if (otaActive || ledBootUpdate || ledBleUpdate || fwInstallBusy()) return LS_UPDATE;
     if (ledSys == LS_PORTAL) return LS_PORTAL;
+    if (bleOtaActive) return LS_BLUETOOTH;
     if (ledError) return LS_ERROR;
     return ledSys;
 }
@@ -111,6 +121,7 @@ static void ledPut(uint8_t* px, uint8_t s, uint8_t step)
 {
     const LedLook& l = LED_LOOK[s];
     if (l.pattern & (0x8000 >> step)) ledRgb(px, l.r, l.g, l.b, ledCfg.brightness);
+    else if (l.ar | l.ag | l.ab) ledRgb(px, l.ar, l.ag, l.ab, ledCfg.brightness);
 }
 // The button overlay (ledHold, ledConfirmUntil); false = none, draw the states
 static bool ledButtonOverlay(uint8_t* px, uint32_t now)
@@ -126,6 +137,106 @@ static bool ledButtonOverlay(uint8_t* px, uint32_t now)
     if (ledHold == 1 || ledBefore(now, ledConfirmUntil)) { ledRgb(px, 255, 255, 255, bright); return true; }
     return false;
 }
+// Colour wheel: h 0 - 1535 (6 x 256: red, yellow, green, cyan, blue, magenta, back to red)
+static void ledHue(uint8_t* px, uint32_t h, uint8_t bright)
+{
+    h %= 1536;
+    uint8_t f = h & 255, r = 0, g = 0, b = 0;
+    switch (h >> 8) {
+    case 0: r = 255; g = f; break;
+    case 1: r = 255 - f; g = 255; break;
+    case 2: g = 255; b = f; break;
+    case 3: g = 255 - f; b = 255; break;
+    case 4: b = 255; r = f; break;
+    default: b = 255 - f; r = 255; break;
+    }
+    ledRgb(px, r, g, b, bright);
+}
+// Firmware update (constants.h: updPhase, updDone / updTotal), over the stove states, the
+// settings, the night hours and the hardware test; at least 50 % brightness:
+//   waiting (GitHub check, connecting)  LED1 red, LED2 white breathing (2 s)
+//   writing   LED1 red -> green with the progress (half way: yellow / orange)
+//             LED2 a white blip per 32 KB written (Bluetooth: per 4 KB, it is ~10x slower):
+//             the blink rate is the speed;
+//             no data for 2 s: amber (it hangs)
+//   done      both green (right before the restart, with the success sound)
+//   failed    both flash red 3 times (1.8 s), then the normal states
+static const uint32_t LED_UPD_CHUNK = 32768, LED_UPD_CHUNK_BLE = 4096, LED_UPD_STALL_MS = 2000, LED_UPD_FAIL_MS = 1800;
+static bool ledUpdateFailShowing(uint32_t now) { return updPhase == UPH_FAILED && now - updPhaseAt < LED_UPD_FAIL_MS; }
+static void ledUpdateDraw(uint8_t* px, uint32_t now)
+{
+    uint8_t bright = ledCfg.brightness < 50 ? 50 : ledCfg.brightness;
+    uint8_t ph = updPhase;
+    if (ph == UPH_FAILED) {
+        if (((now - updPhaseAt) / 300) % 2 == 0) { ledRgb(px, 255, 0, 0, bright); ledRgb(px + 3, 255, 0, 0, bright); }
+        return;
+    }
+    if (ph == UPH_DONE) { ledRgb(px, 0, 255, 0, bright); ledRgb(px + 3, 0, 255, 0, bright); return; }
+    if (ph == UPH_WRITE) {
+        uint32_t done = updDone, total = updTotal;
+        uint8_t p = total ? (uint8_t)((uint64_t)(done < total ? done : total) * 255 / total) : 0;
+        ledRgb(px, 255 - p, p, 0, bright);
+        static uint32_t lastChunk = 0, blipUntil = 0;
+        uint32_t chunk = done / (ledBleUpdate ? LED_UPD_CHUNK_BLE : LED_UPD_CHUNK);
+        if (chunk < lastChunk) lastChunk = chunk;            // a new update
+        if (chunk != lastChunk) { lastChunk = chunk; blipUntil = now + 40; }
+        if (now - updDataAt > LED_UPD_STALL_MS) ledRgb(px + 3, 255, 120, 0, bright);
+        else if (ledBefore(now, blipUntil)) ledRgb(px + 3, 255, 255, 255, bright);
+        return;
+    }
+    ledRgb(px, 255, 0, 0, bright);                           // waiting: no data yet
+    uint32_t t = now % 2000;
+    uint8_t w = (uint8_t)((t < 1000 ? t : 2000 - t) * 255 / 1000);
+    ledRgb(px + 3, w, w, w, bright);
+}
+// Hardware test, one cycle of 20 s:
+//   0 - 6 s   LED1 rainbow (LED2 off)      6 - 12 s  LED2 rainbow (LED1 off)
+//  12 - 16 s  both red, green, blue, white (1 s each)
+//  16 - 20 s  both rainbow, half a wheel apart
+// A button press: both white for 120 ms. At least 50 % brightness, so the colours are seen.
+static const char* ledTestPhase(uint32_t now)
+{
+    uint32_t t = (now - ledTestStart) % LED_TEST_CYCLE_MS;
+    return t < 6000 ? "led1Rainbow" : t < 12000 ? "led2Rainbow" : t < 16000 ? "colours" : "bothRainbow";
+}
+static void ledTestDraw(uint8_t* px, uint32_t now)
+{
+    uint8_t bright = ledCfg.brightness < 50 ? 50 : ledCfg.brightness;
+    if (ledBefore(now, ledTestPressUntil)) { ledRgb(px, 255, 255, 255, bright); ledRgb(px + 3, 255, 255, 255, bright); return; }
+    uint32_t t = (now - ledTestStart) % LED_TEST_CYCLE_MS;
+    if (t < 6000) ledHue(px, t * 1536 / 6000, bright);
+    else if (t < 12000) ledHue(px + 3, (t - 6000) * 1536 / 6000, bright);
+    else if (t < 16000) {
+        static const uint8_t C[4][3] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 255}};
+        const uint8_t* c = C[(t - 12000) / 1000];
+        ledRgb(px, c[0], c[1], c[2], bright);
+        ledRgb(px + 3, c[0], c[1], c[2], bright);
+    } else {
+        uint32_t h = (t - 16000) * 1536 / 4000;
+        ledHue(px, h, bright);
+        ledHue(px + 3, h + 768, bright);
+    }
+}
+// LED2. Standby breathes (calm): yellow from 4 % to 30 % of the brightness and back in 6 s, eased,
+// never dark. A warning is sharp: two flashes at full brightness (the driver's cap) in the first
+// 0.5 s of every 2 s, the stove state in between and after, so it stands out from the breathing.
+static void ledStoveDraw(uint8_t* px, uint8_t st, bool warn, uint32_t now, uint8_t step)
+{
+    if (warn && (LED_LOOK[LS_WARNING].pattern & (0x8000 >> step))) {
+        const LedLook& w = LED_LOOK[LS_WARNING];
+        ledRgb(px, w.r, w.g, w.b, 100);
+        return;
+    }
+    if (st == LS_STANDBY) {
+        uint32_t t = now % 6000, tri = t < 3000 ? t : 6000 - t;          // 0 - 3000
+        uint32_t ease = tri * tri / 3000;                                 // slow at the bottom
+        uint32_t pct = 4 + ease * 26 / 3000;                              // 4 - 30 % of the brightness
+        const LedLook& l = LED_LOOK[LS_STANDBY];
+        ledRgb(px, l.r, l.g, l.b, (uint8_t)(ledCfg.brightness * pct / 100 ? ledCfg.brightness * pct / 100 : 1));
+        return;
+    }
+    ledPut(px, st, step);
+}
 // esp_timer task, every 25 ms: only short reads of the states, the RMT write does not wait
 static void ledRender(void*)
 {
@@ -134,12 +245,12 @@ static void ledRender(void*)
     uint32_t now = millis();
     uint8_t px[6] = {0};
     if (ledButtonOverlay(px, now)) {}
+    else if (ledUpdateFailShowing(now) || ledSysState() == LS_UPDATE || updPhase == UPH_WRITE || updPhase == UPH_DONE) ledUpdateDraw(px, now);
+    else if (ledTestActive) ledTestDraw(px, now);
     else if (ledCfg.enabled && !ledNight) {
         uint8_t step = (now / 125) & 15;
         ledPut(px, ledSysNow(now), step);
-        uint8_t st = ledStove;
-        if (ledStoveWarn && step < 4) ledPut(px + 3, LS_WARNING, step);   // the warning's window
-        else ledPut(px + 3, st, step);
+        ledStoveDraw(px + 3, ledStove, ledStoveWarn, now, step);
     }
     if (memcmp(px, last, sizeof(px)) || now - lastSent >= 1000) {   // once a second anyway
         ws2812Show(px);

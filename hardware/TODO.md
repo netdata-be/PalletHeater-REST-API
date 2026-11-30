@@ -47,7 +47,7 @@ Test pads on the bottom: 3V3, 5V, GND, TX, RX (under the module), 20V, 5V_S, DAT
 
 - [ ] Visual check: solder bridges, orientation of the polarised parts.
 - [ ] USB-C only, JP1 / JP2 open: 5V ≈ 5 V, 3V3 = 3.3 V; current from USB well below 100 mA without WiFi.
-- [ ] Flash a test sketch over USB (BOOT held, RESET): blink both WS2812s, beep the buzzer, read the BOOT button.
+- [ ] Flash the firmware over USB (`pio run -e opb-s3 -t upload`; an empty module: BOOT held, RESET) and run the hardware test (button 5×, the web app or `POST /api/leds?test=true`): both WS2812s through all colours, every button press the next buzzer sound. Firmware flashed and running on 30/11/2026.
 - [ ] Stove side, JP1 / JP2 open, stove cable connected: 20V ≈ 20 V (positive: D8 conducts), 5V_S ≈ 5 V, DATA idles high. The green RX LED (above U6) blinks when the stove or the remote talks.
 - [ ] Loopback: send from the ESP and check the echo on IO18 (red TX and green RX light together). Scope DATA, STOVE_TX and STOVE_RX: DATA low < 0.8 V while we send, clean edges on STOVE_RX (rise through the 10k pull-up, fall time of U6) well within a bit (833 µs).
 - [ ] Status LEDs during boot and reset: no flashes or random colours (R8 holds the SN74LV1T34 input low; IO8 is not a strapping pin).
@@ -86,7 +86,7 @@ Test pads on the bottom: 3V3, 5V, GND, TX, RX (under the module), 20V, 5V_S, DAT
   - [x] **Settings in the web app and API**: buzzer on / off, volume (duty), per event on / off and its pattern (presets, a test button that plays it), quiet hours (alarms optionally still allowed). Stored in NVS. `/api/buzzer` (404 on the DevKit), card in the web app shown only when it answers.
   - [x] MQTT / Home Assistant: switch `buzzer`, select `buzzer_preset`, buttons `buzzer_play` / `buzzer_stop` (S3 build only).
 - [x] **Button on IO0**: short press and 5 s full reset as now; IO0 is also the boot strap, so nothing may hold it low at reset. Done: EasyButton on `BOARD_BUTTON_PIN` (input with pull-up only); test at bring-up.
-  - [x] **Functions with LED / buzzer feedback** (src/boardButton.h, decisions in `pc::ButtonDecoder`, unit tested): 1× short = click, mute an alarm, clear the red error; 2× = LEDs on / off; 3× = buzzer on / off (rising / falling tone); hold 1 s = LED1 white; hold 3 s = the full reset counts down (both LEDs amber, faster, a tick every second; release = abort, falling tone); 8 s = full reset. The DevKit keeps short press + 5 s.
+  - [x] **Functions with LED / buzzer feedback** (src/boardButton.h, decisions in `pc::ButtonDecoder`, unit tested): 1× short = click, mute an alarm, clear the red error; 2× = LEDs on / off; 3× = buzzer on / off (rising / falling tone); 4× = Bluetooth on for a firmware update, 10 min (again: off); 5× = hardware test (LED colours, every press the next buzzer sound, hold 1 – 3 s stops it; `POST /api/leds?test=true`); hold 1 s = LED1 white; hold 3 s = the full reset counts down (both LEDs amber, faster, a tick every second; release = abort, falling tone); 8 s = full reset. The DevKit keeps short press + 5 s.
   - [ ] On the board: the 0.4 s wait before a single press counts (multi-press window) feels right; the countdown is readable through the lid; IO0 held at power-on still gives download mode (the firmware does not run then).
 - [ ] **Core dump, watchdog, breadcrumbs, reset reasons** checked on the S3 (other IDF config, two cores, RTC memory layout). Decode a test core dump with the S3 toolchain. Builds unchanged for the S3 (same IDF options: core dump to flash in ELF, task watchdog, RTC_NOINIT); a reset through the native USB is reported as "USB (serial / JTAG)". On hardware still to check.
 - [ ] **BLE**: NimBLE on the S3 (BLE 5), BLE OTA tested.
@@ -98,6 +98,8 @@ Test pads on the bottom: 3V3, 5V, GND, TX, RX (under the module), 20V, 5V_S, DAT
 - [ ] **Optional, free GPIOs**: stove supply voltage (only with JP1 / JP2 closed), internal temperature sensor of the S3 as a warning.
   - [ ] Stove supply voltage: not started (needs a divider on a free ADC pin, next board revision).
   - [x] Internal temperature sensor (24/11/2026, `src/boardInfo.h`): `temperatureRead()` every 30 s, smoothed, `controller.chipTemp` in `GET /api/state`, warning `CHIP_TEMP_HIGH` from 70 °C (clear below 65 °C), metric `esp32_chip_temp_c`, MQTT `chip_temp`. On the board: compare with a thermometer on the module shield (the IDF 4.4 sensor has an offset of a few °C), and check that the value is stable with WiFi busy.
+
+- [x] **Memory with Bluetooth on (S3, measured 30/11/2026).** Bluetooth on: ~50 KB free, largest block ~15 KB; loading the web app drops it to 0 KB: WiFi loses its receive buffers (pings 100 - 350 ms, 60 % loss), then a failed allocation crashes (String in `appendDebugLog`, SensorTask). Bluetooth off: ~80 KB free, 50 KB at the lowest while the web app loads, stable. Network updates already stop Bluetooth first (`updateFreeBluetooth`, 42 -> 94 KB). Decided 30/11/2026: Bluetooth only for a firmware update, off by default, on demand (button 4×, web app, API) or without WiFi (src/bleOta.h); NimBLE built with one connection, peripheral only. Measured: 79 KB free with it off, 29 KB while on.
 
 ## Documentation
 

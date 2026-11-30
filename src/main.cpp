@@ -10,7 +10,7 @@
 #include <WiFiManager.h>
 #include <WiFiUdp.h>
 #include <ESPmDNS.h>
-#include <bleUart.h>
+#include <bleOta.h>   // Bluetooth: only a firmware update, on demand
 #include <time.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -191,9 +191,13 @@ static void registerRoutes()
     wm.server->on("/manifest.webmanifest", HTTP_GET, crumbed(handleRouteManifest));   // home screen install (public)
     wm.server->on("/icon.svg", HTTP_GET, crumbed(handleRouteIconSvg));
     wm.server->on("/icon-180.png", HTTP_GET, crumbed(handleRouteIcon180));
+    wm.server->on("/board.webp", HTTP_GET, crumbed(handleRouteBoardTop));
     wm.server->on("/restart", authed(handleRouteRestart));
 #if BOARD_HAS_WS2812
     wm.server->on("/api/leds", authed(handleRouteLeds));
+#endif
+#if BOARD_HAS_BUTTON_MENU
+    wm.server->on("/api/button", HTTP_POST, crumbed(handleRouteButton));   // checks the key itself
 #endif
 }
 
@@ -235,7 +239,8 @@ void setup()
     }
     netEventsSetup();   // log why WiFi drops (before WiFi starts)
     setup_wifi();
-    fwBootInstall();    // install from GitHub asked before the restart: download now, before the rest starts (fwUpdate.h)
+    buzzerSetup();      // S3 board: buzzer task, watches the stove for its events (buzzer.h); before fwBootInstall: its update sounds
+    fwBootInstall();   // install from GitHub asked before the restart: download now, before the rest starts (fwUpdate.h)
     {
         // mDNS name = the configured hostname (IP settings), default openpelletbridge
         Preferences prefs;
@@ -247,24 +252,13 @@ void setup()
     authInit();
     {
         Preferences prefs;
-        prefs.begin("ble", true);
-        bleEnabled = OPB_BLUETOOTH && prefs.getBool("enabled", true);   // not in a build without Bluetooth
-        prefs.end();
         prefs.begin("telnet", true);
         telnetEnabled = prefs.getBool("enabled", true);
         prefs.end();
     }
-    if (bleEnabled) {
-        setupBLE();
-    } else {
-        // BLE skipped completely: release the BT controller memory and let WiFi
-        // use the radio without the BLE/WiFi coexistence modem sleep.
-        // controller and host (Bluedroid, not used: the firmware has NimBLE) memory back to the
-        // heap; switching Bluetooth on again needs a restart anyway
-        esp_bt_mem_release(ESP_BT_MODE_BTDM);
-        WiFi.setSleep(false);
-        LOGI("sys", "Bluetooth disabled (setting) - BLE not started");
-    }
+    // Bluetooth is not started here: only on demand, for a firmware update (bleOta.h). Without it
+    // WiFi has the radio to itself: no modem sleep (the BLE start switches it on again).
+    WiFi.setSleep(false);
     enableOTA(apiKey);   // OTA password = API key
     fwSetup();           // update check from GitHub Releases (fwUpdate.h); before HTTPS: the start-up check goes first
     httpsSetup();        // HTTPS task: waits for WiFi, makes the certificate the first time
@@ -294,6 +288,7 @@ void setup()
 #endif
 
     LOGI("sys", "ready - firmware %s for %s, IP %s", BUILD_VERSION, BUILD_STOVE_MODEL, WiFi.localIP().toString().c_str());
+    buzzerBootSound();   // S3 board: "happy" after a normal start (buzzer.h)
 
     onboardLED.on();
 
@@ -317,7 +312,6 @@ void setup()
     }
     mqttSetup();   // connects from loop() once enabled and WiFi is up
     loxoneSetup(); // own task for the network; values from loop()
-    buzzerSetup(); // S3 board: buzzer task, watches the stove for its events (buzzer.h)
     netSetup();    // waits for confirmation of a new static IP
     stoveMutex = xSemaphoreCreateRecursiveMutex();
     // 5 KB stack: it used 2.3 KB at most (measured, esp32_task_stack_free_bytes)
@@ -333,7 +327,8 @@ void loop()
         crumb("telnet");
         telnetLoop();
     }
-    if (bleEnabled) { crumb("bluetooth"); bleLoop(); }
+    crumb("bluetooth"); bleOtaLoop();   // on demand / no WiFi, time-outs, restart after an update (bleOta.h)
+    updateFailedRestartLoop();   // a failed network update without Bluetooth: restart (httpUpdate.h)
     esp_task_wdt_reset();
     // wm.process() only calls handleClient() while the config portal is active.
     // Once connected to WiFi the portal is deactivated, so we must call it

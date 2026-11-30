@@ -970,8 +970,10 @@ static void tmServicesRender()
                           (unsigned long)httpsStats.sessions, (unsigned long)httpsStats.requests, (unsigned long)httpsStats.refused);
     else tkv("HTTPS", "off");
     tkv("HTTP over IPv6", "%s, %lu connections", http6Listening ? "on" : "not listening", (unsigned long)http6Connections);
-    tkv("Bluetooth", "%s", bleEnabled ? (bleIsClientConnected() ? "on, app connected" : "on") : "off");
-    tkv("API key", "%s (not used by telnet and Bluetooth)", apiKeyRequired ? "required" : "not required");
+    if (!OPB_BLUETOOTH) tkv("Bluetooth", "not in this firmware");
+    else if (bleOtaActive) tkv("Bluetooth", "on for a firmware update (%s)%s%s", bleOtaWhy(), bleOtaClient() ? ", client connected" : "", otaInProgress ? ", update running" : "");
+    else tkv("Bluetooth", "off (button 4x or POST /api/bluetooth?active=true: on for a firmware update)");
+    tkv("API key", "%s (not used by telnet; a Bluetooth update needs it)", apiKeyRequired ? "required" : "not required");
     tkv("Telnet", "%s, this session from %s, %lu session(s) since the start, %lu taken over", tnListenText(), tnS.peer,
         (unsigned long)tnSessions, (unsigned long)tnTakeovers);
     if (tnW.fd >= 0) tkv("", "%s waits to take over", tnW.peer);
@@ -1101,7 +1103,7 @@ static void tmKeyInfo()
 {
     tkv("Status", "%s", apiKeyRequired ? "required for the web app and the API" : "not required");
     tkv("Also", "the OTA upload password");
-    tpl(A_DIM "   Telnet and Bluetooth do not use the API key." A_RST);
+    tpl(A_DIM "   Telnet does not use the API key; a Bluetooth update does." A_RST);
 }
 static void tmKeyValue(int i, String& v) { if (i == 0) v = apiKeyRequired ? "required" : "off"; }
 static void tmKeyShowYes() { tmShowText("API key", "   " + apiKey + "\n\n   Header: X-API-Key: <key>\n"); }
@@ -1132,8 +1134,9 @@ static void tmSvcValue(int i, String& v)
     case 0: v = mqttCfg.enabled ? (mqtt.connected() ? "on, connected" : "on, not connected") : "off"; break;
     case 1: v = httpsEnabled ? (httpsListening ? "on" : "on, starting") : "off"; break;
     case 2: { if (!OPB_BLUETOOTH) { v = "not in this firmware"; break; }
-              bool saved = bleSavedEnabled();
-              v = String(saved ? "on" : "off") + (saved != bleEnabled ? String(" (after a restart; now ") + (bleEnabled ? "on)" : "off)") : String(""));
+              if (!bleOtaActive) { v = "off"; break; }
+              uint32_t left = bleOtaSecondsLeft();
+              v = String("on (") + bleOtaWhy() + (left ? String(", ") + (left + 59) / 60 + " min left" : String("")) + ")";
               break; }
     case 3: v = apiKeyRequired ? "required" : "off"; break;
     case 4: v = "on"; break;
@@ -1145,8 +1148,8 @@ static void tmSvcOpen(int i)
     case 0: tmMenu(&TM_MQTT); break;
     case 1: tmMenu(&TM_HTTPS); break;
     case 2: { if (!OPB_BLUETOOTH) { tmMsgSet(false, "This firmware is built without Bluetooth (OPB_BLUETOOTH=0)."); break; }
-              bool on = !bleSavedEnabled(); bleSaveEnabled(on, tmSource());
-              tmMsgSet(true, String("Bluetooth ") + (on ? "on" : "off") + " saved; it applies after a restart (Device > Restart controller).");
+              if (bleOtaActive) { bool ok = bleOtaStop(tmSource()); tmMsgSet(ok, ok ? "Bluetooth off." : "Bluetooth stays on: a firmware update is running."); }
+              else { bool ok = bleOtaStart(tmSource()); tmMsgSet(ok, ok ? "Bluetooth on for a firmware update, 10 min." : "Bluetooth is not available until the next restart (its memory went to a network update)."); }
               break; }
     case 3: tmMenu(&TM_APIKEY); break;
     case 4: tmConfirmStart("   Switch telnet off? This session ends. Switch it on again in the web app\n   (Device card) or with POST /api/telnet?enabled=true.", tmTelnetOffYes); break;
@@ -1156,7 +1159,7 @@ static void tmSvcOpen(int i)
 static const TmItem TM_SVC_ITEMS[] = {
     { "MQTT",        tmSvcValue, tmSvcOpen, "Broker, login, topics, Home Assistant discovery", TI_MENU },
     { "HTTPS",       tmSvcValue, tmSvcOpen, "On / off, redirect, certificate", TI_MENU },
-    { "Bluetooth",   tmSvcValue, tmSvcOpen, "Enter: switch on / off (applies after a restart)", TI_TOGGLE },
+    { "Bluetooth",   tmSvcValue, tmSvcOpen, "Enter: on for a firmware update (10 min) / off", TI_TOGGLE },
     { "API key",     tmSvcValue, tmSvcOpen, "Required or not, show, make a new one", TI_MENU },
     { "Telnet",      tmSvcValue, tmSvcOpen, "Switch this menu off (asks first)", TI_ASK },
     { "Overview",    nullptr,    tmSvcOpen, "All services with their counters, refreshes by itself", TI_VIEW },

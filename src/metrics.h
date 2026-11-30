@@ -228,7 +228,7 @@ String getMetrics() {
   setMetric(&p, "stove_room_fan_drive",           "Room fan drive value (RAM 0x0A)", String(cachedRoomFanControl));
   setMetric(&p, "stove_brazier_cleaning_minutes", "Minutes to the next brazier cleaning (RAM 0x32, -1 when not working)", String(stoveState == 4 ? cachedBrazierCountdown : -1));
   setMetric(&p, "stove_flame_power_actual",      "Flame power the stove currently runs at (RAM 0x34)", String(cachedFlameActual));
-  setMetric(&p, "esp32_bluetooth_enabled",       "1 if BLE is running",                    String(bleEnabled ? 1 : 0));
+  setMetric(&p, "esp32_bluetooth_enabled",       "1 if Bluetooth is on (firmware update)", String(bleOtaActive ? 1 : 0));
   setMetric(&p, "esp32_telnet_enabled",          "1 if the telnet menu is running",        String(telnetEnabled ? 1 : 0));
   setMetric(&p, "esp32_api_key_required",        "1 if the HTTP API requires an API key",  String(apiKeyRequired ? 1 : 0));
   setMetric(&p, "stove_room_fan_speed",          "Room fan speed (0-3)",                   String(roomFanSpeed));
