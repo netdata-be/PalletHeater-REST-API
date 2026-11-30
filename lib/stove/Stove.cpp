@@ -10,12 +10,17 @@ static void appendDebugLog(const String& line)
     // error = failed for good (all attempts); a failed attempt that is retried is not an error
     if (Stove::logger) Stove::logger(line.indexOf("FAILED") >= 0, line.c_str());
     else Serial.println(line);
-    stoveDebugBuffer += line + "\n";
-    // Keep buffer capped to avoid heap exhaustion
-    if (stoveDebugBuffer.length() > 3000) {
-        int cut = stoveDebugBuffer.indexOf('\n', stoveDebugBuffer.length() - 2000);
-        stoveDebugBuffer = (cut >= 0) ? stoveDebugBuffer.substring(cut + 1) : "";
+    // Capped at ~3 KB, without new allocations once reserved: trimmed in place (remove), a line
+    // that does not fit when memory is short is dropped. Was substring + move: with the heap
+    // exhausted the move of a failed String crashed the SensorTask (30/11/2026).
+    static const unsigned CAP = 3000;
+    if (stoveDebugBuffer.length() + line.length() + 1 > CAP) {
+        int cut = stoveDebugBuffer.indexOf('\n', stoveDebugBuffer.length() > 2000 ? stoveDebugBuffer.length() - 2000 : 0);
+        if (cut >= 0) stoveDebugBuffer.remove(0, cut + 1); else stoveDebugBuffer.remove(0);
     }
+    if (line.length() + 1 > CAP) return;
+    stoveDebugBuffer.reserve(CAP + 1);   // no-op once it has the room
+    if (stoveDebugBuffer.concat(line)) stoveDebugBuffer.concat('\n');
 }
 
 StoveMonitorFn Stove::monitor = nullptr;
