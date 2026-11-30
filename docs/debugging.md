@@ -82,6 +82,8 @@ Every step is logged in the module `wifi` with the heap at that moment; the roun
 answer before that only at debug level. `/api/wifi` (`watchdogRepairs`) and the metric
 `esp32_wifi_watchdog_repairs_total` count the repairs.
 
+**Gratuitous ARP every 15 s.** Some access points do not pass broadcasts from the LAN to WiFi clients (UniFi: *Block LAN to WLAN Multicast and Broadcast Data*, or multicast enhancement without proxy ARP). Once the router's ARP entry for the controller ages out, its ARP request ("who has 192.168.x.y?") never reaches the controller and nothing comes back any more, while the controller still sends fine. Seen 30/11/2026 on one access point: the gateway stopped answering 1 – 2 min after every reconnect, so the watchdog reconnected every 1 – 2 min (LED1 not green for a few seconds each time). The controller now announces its address every 15 s (lwIP's own gratuitous ARP is every 60 s, too slow for that router), which keeps the entry alive: 0 drops on the same access point since.
+
 ## Access point choice and roaming
 
 Several access points with the same network name (UniFi, mesh): the Arduino default is a *fast scan*, which joins the first access point it finds with that name, channel by channel, not the strongest, and then stays there. The firmware joins with a scan of all channels and picks the strongest signal, also in the network settings the WiFi driver stores itself and uses when it reconnects ([src/setupWifi.h](../src/setupWifi.h)). The country code is `BE` with 802.11d (`OPB_WIFI_COUNTRY`).

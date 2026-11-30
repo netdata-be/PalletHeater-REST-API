@@ -333,8 +333,29 @@ static void netWatchdogLoop()
     if (wifiUp && netwdRoundDone) netwdPingGateway();
 }
 
+// Gratuitous ARP every 15 s ("192.168.x.y is at <our MAC>"). Some access points do not pass
+// broadcasts from the LAN to WiFi clients (UniFi: "Block LAN to WLAN Multicast and Broadcast
+// Data", multicast enhancement without proxy ARP): once the router's ARP entry for the controller
+// ages out, its ARP request never reaches us and it cannot answer any more. Seen 30/11/2026 on one
+// AP: the gateway stopped answering 1 - 2 min after every reconnect, the watchdog reconnected
+// every 1 - 2 min (LED1 blue). lwIP's own gratuitous ARP (CONFIG_LWIP_GARP_TMR_INTERVAL) is 60 s.
+#include <lwip/etharp.h>
+#include <lwip/tcpip.h>
+#include <esp_netif_net_stack.h>
+static const uint32_t NET_GARP_MS = 15000;
+static void netGarpLoop()
+{
+    static uint32_t at = 0;
+    if (WiFi.status() != WL_CONNECTED || millis() - at < NET_GARP_MS) return;
+    at = millis();
+    esp_netif_t* n = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    struct netif* nif = n ? (struct netif*)esp_netif_get_netif_impl(n) : nullptr;
+    if (nif) tcpip_callback([](void* a) { etharp_gratuitous((struct netif*)a); }, nif);   // in the lwIP thread
+}
+
 void netLoop()
 {
+    netGarpLoop();
     netWatchdogLoop();
     netRoamLoop();
     netSwitchLoop();
