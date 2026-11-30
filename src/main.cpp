@@ -68,6 +68,7 @@
 
 #include "boardButton.h"    // the board's button: presses, hold, full reset countdown (board only)
 
+#include "backup.h"       // full backup: all settings (NVS) and SPIFFS files, /api/backup
 #include "liveDebug.h"
 
 #include "coreDump.h"   // core dump of the last crash, /api/coredump
@@ -166,6 +167,9 @@ static void registerRoutes()
     wm.server->on("/api/pellets/days", authed(handleRoutePelletDays));
     wm.server->on("/api/auth", crumbed(handleRouteAuth));   // public: does its own check
     wm.server->on("/api/update", HTTP_POST, crumbed(handleUpdateDone), crumbed(handleUpdateUpload));   // does its own check
+    wm.server->on("/api/backup", authed(handleRouteBackup));
+    wm.server->on("/api/backup/nvs", HTTP_POST, authed(handleRouteBackupNvs));
+    wm.server->on("/api/backup/file", HTTP_POST, crumbed(handleBackupFileDone), crumbed(handleBackupFileUpload));   // checks in the upload
     wm.server->on("/api/telnet", authed(handleRouteTelnet));
     wm.server->on("/api/bluetooth", authed(handleRouteBluetooth));
     wm.server->on("/api/mqtt", authed(handleRouteMqtt));

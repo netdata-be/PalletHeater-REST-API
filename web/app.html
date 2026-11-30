@@ -431,6 +431,8 @@ button.mini{padding:1px 8px;font-size:11px;font-weight:550;border-radius:7px;mar
 #bkModal p{margin:0 0 12px;color:var(--muted);font-size:14px}
 .bksec{display:flex;gap:8px;align-items:flex-start;padding:6px 0;font-size:14px}
 .bksec input{margin-top:3px}
+.bksec.bkall{font-weight:600;border-bottom:1px solid var(--line);margin-bottom:4px}
+#bkSections{max-height:55vh;overflow:auto}
 </style>
 </head>
 <body>
@@ -962,7 +964,9 @@ const I18N = {
     liveNote:"Log: what the firmware writes to its serial port (Serial, UART0) (last 8 KB, also from before you opened this). Stove bus: every read and write on the bus to the stove, recorded only while this view is open.",
     h_live:"Firmware log: the messages of the controller firmware (WiFi, MQTT, updates, errors), the same as on the serial port, with the time. Output of some built-in libraries is not included. Stove bus: every read and write between the controller and the stove, one line each: time, action, register (RAM or EEPROM and address), value (decimal and hex) and what the value means according to the known register table. A changed value shows the previous one (← was …). With 'Changes only' (on by default) you see the first reading of each register and then only what changes, writes and failures; the colours are explained under the output. Filter on addresses to follow registers, e.g. while pressing keys on the remote. The bus monitor only records while this view is open and stops by itself 60 s after you leave. After a restart the log starts with the last lines from before it (kept in RTC memory, also after a crash, not after a power cut). Log levels per module set how much each part of the firmware writes (kept on the controller).",
     bkExport:"Back up settings", bkImport:"Restore settings", bkTitle:"Restore settings", bkInfo:"Backup of {0} · firmware {1} · {2}", bkModelDiff:"Made for a {0}; this controller is built for a {1}.",
-    bkApply:"Restore", bkNote:"Only the checked parts are written. The MQTT password and the API key are not in a backup (the current ones stay).",
+    bkApply:"Restore", bkNote:"Only the checked items are written. The backup holds everything the controller stores, also the passwords (MQTT, Loxone), the API key and the HTTPS key: keep the file safe. Controller items take effect after a restart, which follows by itself. Not in a backup: the WiFi network and its password.", bkAll:"Everything", bkDoneRestart:"Restored – the controller restarts",
+    bkNsNet:"Network: hostname and IP settings", bkNsAuth:"API key and whether it is required", bkNsHttps:"HTTPS: on / off, certificate and key", bkNsTelnet:"Telnet on / off", bkNsMqtt:"MQTT settings and password", bkNsLoxone:"Loxone settings, password and input map", bkNsLeds:"Status LEDs", bkNsBuzzer:"Buzzer: sounds, volume, quiet hours", bkNsPellet:"Pellets: calibration, stock, reserve", bkNsPelcost:"Pellet price", bkNsPlan:"Read planner", bkNsLog:"Log levels", bkNsFwupd:"Automatic update check", bkNsOther:"Settings '{0}'",
+    bkFHist:"History (2-min samples)", bkFHistWeek:"History (hourly, week)", bkFEvents:"Event log", bkFPelletDays:"Pellet use per day", bkFLoxCache:"Loxone input list (cache)", bkFOther:"File {0}",
     secStove:"Stove settings: set point, flame power, fan, energy saving, beep, combustion and pellet quality", secTimers:"Timers PR1 – PR6", secMqtt:"MQTT settings",
     secNet:"Network: hostname and IP settings (take effect after a restart)", secDevice:"Device: Bluetooth, telnet, automatic update check (a Bluetooth change restarts the controller)", secUi:"Display: theme, expert, debug and chart choices",
     bkBad:"This is not an OpenPelletBridge backup", bkBusy:"Restoring {0}…", bkDone:"Settings restored", bkDoneErr:"Restored with errors: {0}", bkSaved:"Backup downloaded",
@@ -1168,7 +1172,9 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     liveNote:"Log: wat de firmware naar de seriële poort (Serial, UART0) schrijft (laatste 8 KB, ook van vóór je dit opende). Kachelbus: elke lees- en schrijfopdracht op de bus naar de kachel, enkel opgenomen zolang dit scherm open is.",
     h_live:"Firmware-log: de meldingen van de controller-firmware (WiFi, MQTT, updates, fouten), dezelfde als op de seriële poort, met het tijdstip. Uitvoer van sommige ingebouwde bibliotheken zit er niet in. Kachelbus: elke lees- en schrijfopdracht tussen de controller en de kachel, één regel per opdracht: tijd, actie, register (RAM of EEPROM en adres), waarde (decimaal en hex) en wat de waarde betekent volgens de gekende registertabel (in het Engels). Bij een gewijzigde waarde staat de vorige erbij (← was …). Met 'Enkel wijzigingen' (standaard aan) zie je de eerste lezing van elk register en daarna enkel wat verandert, schrijfopdrachten en fouten; de kleuren staan onder de uitvoer uitgelegd. Filter op adressen om registers te volgen, bv. terwijl je toetsen indrukt op de afstandsbediening. De busmonitor neemt enkel op zolang dit scherm open is en stopt vanzelf 60 s nadat je het verlaat. Na een herstart begint de log met de laatste regels van ervoor (bewaard in RTC-geheugen, ook na een crash, niet na een stroomonderbreking). De logniveaus per module bepalen hoeveel elk deel van de firmware schrijft (bewaard op de controller).",
     bkExport:"Back-up instellingen", bkImport:"Instellingen herstellen", bkTitle:"Instellingen herstellen", bkInfo:"Back-up van {0} · firmware {1} · {2}", bkModelDiff:"Gemaakt voor een {0}; deze controller is gebouwd voor een {1}.",
-    bkApply:"Herstellen", bkNote:"Enkel de aangevinkte delen worden geschreven. Het MQTT-wachtwoord en de API-key zitten niet in een back-up (de huidige blijven).",
+    bkApply:"Herstellen", bkNote:"Enkel de aangevinkte onderdelen worden geschreven. De back-up bevat alles wat de controller bewaart, ook de wachtwoorden (MQTT, Loxone), de API-key en de HTTPS-sleutel: bewaar het bestand veilig. Onderdelen van de controller werken na een herstart, die vanzelf volgt. Niet in een back-up: het WiFi-netwerk en zijn wachtwoord.", bkAll:"Alles", bkDoneRestart:"Teruggezet – de controller herstart",
+    bkNsNet:"Netwerk: hostname en IP-instellingen", bkNsAuth:"API-key en of die verplicht is", bkNsHttps:"HTTPS: aan / uit, certificaat en sleutel", bkNsTelnet:"Telnet aan / uit", bkNsMqtt:"MQTT-instellingen en wachtwoord", bkNsLoxone:"Loxone-instellingen, wachtwoord en koppeling van de ingangen", bkNsLeds:"Statuslampjes", bkNsBuzzer:"Zoemer: geluiden, volume, stille uren", bkNsPellet:"Pellets: kalibratie, voorraad, reserve", bkNsPelcost:"Pelletprijs", bkNsPlan:"Leesplanner", bkNsLog:"Logniveaus", bkNsFwupd:"Automatisch zoeken naar updates", bkNsOther:"Instellingen '{0}'",
+    bkFHist:"Geschiedenis (metingen per 2 min)", bkFHistWeek:"Geschiedenis (per uur, week)", bkFEvents:"Gebeurtenissenlog", bkFPelletDays:"Pelletverbruik per dag", bkFLoxCache:"Loxone-ingangenlijst (cache)", bkFOther:"Bestand {0}",
     secStove:"Kachelinstellingen: gewenste temperatuur, vlamvermogen, ventilator, energy saving, zoemer, verbrandings- en pelletkwaliteit", secTimers:"Timers PR1 – PR6", secMqtt:"MQTT-instellingen",
     secNet:"Netwerk: hostname en IP-instellingen (actief na een herstart)", secDevice:"Toestel: Bluetooth, telnet, automatisch zoeken naar updates (Bluetooth wijzigen herstart de controller)", secUi:"Weergave: thema, expert, debug en grafiekkeuzes",
     bkBad:"Dit is geen OpenPelletBridge-back-up", bkBusy:"{0} herstellen…", bkDone:"Instellingen hersteld", bkDoneErr:"Hersteld met fouten: {0}", bkSaved:"Back-up gedownload",
@@ -2356,9 +2362,11 @@ liveReady = true; renderLive();   // labels and placeholder before the first pol
 if (dtOpen) setDevtools(true);
 liveSchedule(2000);
 
-// ---------- settings backup / restore ----------
-// Uses the normal API routes: the backup is a JSON file in the browser, restoring
-// writes the chosen parts back. No passwords or API key in the file.
+// ---------- backup / restore ----------
+// Format 2: the stove settings and timers (read from the stove, written back through the normal
+// routes), everything the controller stores (GET /api/backup: every setting incl. passwords and
+// keys, every SPIFFS file such as the history) and the display choices of this browser.
+// Restoring asks per item; controller items need a restart, done at the end.
 function downloadBlob(blob, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -2366,96 +2374,139 @@ function downloadBlob(blob, name) {
 function fileStamp() { const d = new Date(); return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + "-" + pad(d.getHours()) + pad(d.getMinutes()); }
 const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { if (v === null || v === undefined) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) {} };
+// the backup routes always need the API key (it holds the passwords): the stored one, else /api/auth
+async function bkKey() { let k = storedKey(); if (!k) { try { k = (await api("GET", "/api/auth")).data.key || ""; } catch (_) {} } return k; }
+async function bkFetch(path, opts = {}) {
+  const key = await bkKey(); opts.headers = Object.assign({}, opts.headers || {}, key ? { "X-API-Key": key } : {});
+  const r = await fetch(path, opts); const txt = await r.text(); let d = null; try { d = JSON.parse(txt); } catch (_) {}
+  if (!r.ok) throw new Error((d && (d.result || d.error)) || ("HTTP " + r.status));
+  return d;
+}
+// NVS namespaces and SPIFFS files: a label per restore item; unknown ones get their own name
+const BK_NS = { net: "bkNsNet", auth: "bkNsAuth", https: "bkNsHttps", telnet: "bkNsTelnet", mqtt: "bkNsMqtt", loxone: "bkNsLoxone", leds: "bkNsLeds",
+  buzzer: "bkNsBuzzer", pellet: "bkNsPellet", pelcost: "bkNsPelcost", plan: "bkNsPlan", log: "bkNsLog", fwupd: "bkNsFwupd" };
+const BK_FILES = [["hist", "bkFHist", ["/hist_a.bin", "/hist_b.bin"]], ["histweek", "bkFHistWeek", ["/hist_week.bin"]], ["events", "bkFEvents", ["/events.bin"]],
+  ["pelletdays", "bkFPelletDays", ["/pellet_days.bin"]], ["loxcache", "bkFLoxCache", ["/loxctl.txt", "/loxrooms.json", "/loxctl.json"]]];
 $("bkExport").onclick = async () => {
   const btn = $("bkExport"); btn.disabled = true; busy++;
   const get = async p => { try { return (await api("GET", p)).data; } catch (_) { return null; } };
   try {
     // one after the other: the controller answers one request at a time, timers take a few seconds
-    const st = await get("/api/state"), tm = await get("/api/timers"), mq = await get("/api/mqtt"), wf = await get("/api/wifi");
-    const fw = await get("/api/firmware"), btS = await get("/api/bluetooth"), tn = await get("/api/telnet");
+    const ctl = await bkFetch("/api/backup");
+    const st = await get("/api/state"), tm = await get("/api/timers"), wf = await get("/api/wifi");
     const c = st && st.controller || {};
-    const b = { app: "OpenPelletBridge", format: 1, exported: new Date().toISOString(), firmware: c.version || null, stoveModel: c.stoveModel || null, hostname: wf ? wf.hostname : null };
-    if (st) {
+    const b = { app: "OpenPelletBridge", format: 2, exported: new Date().toISOString(), firmware: c.version || ctl.firmware || null, stoveModel: c.stoveModel || null, hostname: wf ? wf.hostname : null };
+    if (st && st.stoveState && st.stoveState.stoveState !== -1) {
       b.stove = { setpoint: st.temperatures.setPoint, flamePower: st.flame.power, fanSpeed: st.RoomFanSpeed,
                   energySaving: { start: st.energySaving.start, stop: st.energySaving.stop }, beep: st.stoveBeepEnabled };
       if (st.burn && st.burn.combustionQuality !== "Unknown") b.stove.combustionQuality = st.burn.combustionQuality;
       if (st.burn && st.burn.pelletQuality !== "Unknown") b.stove.pelletQuality = st.burn.pelletQuality;
     }
-    if (tm && tm.timers) { b.timers = {}; for (const [k, v] of Object.entries(tm.timers)) if (v && !v.error) b.timers[k] = v; }
-    if (mq) b.mqtt = { enabled: mq.enabled, host: mq.host, port: mq.port, user: mq.user, prefix: mq.prefix, discovery: mq.discovery, discoveryPrefix: mq.discoveryPrefix };
-    if (wf && wf.saved) { const v = wf.saved; b.network = { hostname: v.hostname, mode: v.mode }; if (v.mode === "static") Object.assign(b.network, { ip: v.ip, netmask: v.netmask, gateway: v.gateway, dns: v.dns }); }
-    b.device = {};
-    if (btS) b.device.bluetooth = !!btS.enabled;
-    if (tn) b.device.telnet = !!tn.enabled;
-    if (fw) b.device.fwAutoCheck = !!fw.autoCheck;
+    if (tm && tm.timers) { b.timers = {}; for (const [k, v] of Object.entries(tm.timers)) if (v && !v.error) b.timers[k] = v; if (!Object.keys(b.timers).length) delete b.timers; }
+    b.controller = { nvs: ctl.nvs || {}, files: ctl.files || {} };
     b.ui = { expert: lsGet("expert"), debug: lsGet("debug"), histVis: lsGet("histVis"), theme: lsGet("theme") };
-    downloadBlob(new Blob([JSON.stringify(b, null, 2)], { type: "application/json" }), "openpelletbridge-backup-" + (b.hostname || "controller") + "-" + fileStamp() + ".json");
+    downloadBlob(new Blob([JSON.stringify(b, null, 1)], { type: "application/json" }), "openpelletbridge-backup-" + (b.hostname || "controller") + "-" + fileStamp() + ".json");
     toast(t("bkSaved"));
-  } finally { btn.disabled = false; busy--; }
+  } catch (e) { toast(t("failed", t("bkExport"), e.message), true); }
+  finally { btn.disabled = false; busy--; }
 };
-let bkData = null;
+let bkData = null, bkItems = [];
+// The restore items of a backup: [{id, label, def, run, restart}] (run writes it back)
+function bkItemsOf(b) {
+  const items = [];
+  const add = (id, label, def, run, needsRestart) => items.push({ id, label, def, run, restart: !!needsRestart });
+  if (b.stove && Object.keys(b.stove).length) add("stove", t("secStove"), true, async step => {
+    const s = b.stove;
+    if (s.setpoint != null) await step("/api/setpoint", { value: s.setpoint });
+    if (s.flamePower != null) await step("/api/flame", { power: s.flamePower });
+    if (s.fanSpeed != null) await step("/api/fan", { speed: s.fanSpeed });
+    if (s.energySaving) await step("/api/energysaving", { start: s.energySaving.start, stop: s.energySaving.stop });
+    if (s.beep != null) await step("/api/beep", { enabled: s.beep });
+    const burn = {}; if (s.combustionQuality) burn.combustionQuality = s.combustionQuality; if (s.pelletQuality) burn.pelletQuality = s.pelletQuality;
+    if (Object.keys(burn).length) await step("/api/burn", burn);
+  });
+  if (b.timers && Object.keys(b.timers).length) add("timers", t("secTimers"), true, async step => step("/api/timers", null, { timers: b.timers }));
+  const ctl = b.controller;
+  if (ctl) {
+    for (const [ns, vals] of Object.entries(ctl.nvs || {})) {
+      if (!vals || !Object.keys(vals).length) continue;
+      add("nvs:" + ns, BK_NS[ns] ? t(BK_NS[ns]) : t("bkNsOther", ns), ns !== "net", async () => {
+        await bkFetch("/api/backup/nvs?ns=" + encodeURIComponent(ns), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(vals) });
+      }, true);
+    }
+    const files = Object.keys(ctl.files || {}), done = new Set();
+    const putFile = async path => {
+      const bin = atob(ctl.files[path]), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const fd = new FormData(); fd.append("file", new Blob([u8]), path.slice(1));
+      await bkFetch("/api/backup/file?path=" + encodeURIComponent(path), { method: "POST", body: fd });
+    };
+    for (const [id, key, paths] of BK_FILES) {
+      const have = paths.filter(p => files.includes(p)); if (!have.length) continue;
+      have.forEach(p => done.add(p));
+      add("file:" + id, t(key), true, async () => { for (const p of have) await putFile(p); }, true);
+    }
+    for (const p of files) if (!done.has(p)) add("file:" + p, t("bkFOther", p), true, async () => putFile(p), true);
+  }
+  // format 1 (before the full backup): the settings through the normal routes
+  if (b.format === 1) {
+    if (b.mqtt) add("mqtt", t("secMqtt"), true, async step => step("/api/mqtt", b.mqtt));
+    if (b.network) add("network", t("secNet"), false, async step => step("/api/wifi", b.network));
+    if (b.device && (b.device.telnet != null || b.device.fwAutoCheck != null)) add("device", t("secDevice"), false, async step => {
+      if (b.device.telnet != null) await step("/api/telnet", { enabled: b.device.telnet });
+      if (b.device.fwAutoCheck != null) await step("/api/firmware", { autoCheck: b.device.fwAutoCheck });
+    });
+  }
+  if (b.ui) add("ui", t("secUi"), true, async () => {
+    for (const key of ["expert", "debug", "histVis", "theme"]) lsSet(key, b.ui[key]);
+    theme = ["light", "dark"].includes(lsGet("theme")) ? lsGet("theme") : "auto";
+    expert = lsGet("expert") === "1"; debug = lsGet("debug") === "1";
+    try { const v = JSON.parse(lsGet("histVis")); if (v) Object.assign(histVis, v); } catch (_) {}
+    applyExpert();
+  });
+  return items;
+}
 $("bkImport").onclick = () => $("bkFile").click();
 $("bkFile").onchange = async () => {
   const file = $("bkFile").files[0]; $("bkFile").value = ""; if (!file) return;
   let b = null; try { b = JSON.parse(await file.text()); } catch (_) {}
-  if (!b || b.app !== "OpenPelletBridge" || b.format !== 1) { toast(t("bkBad"), true); return; }
-  bkData = b;
+  if (!b || b.app !== "OpenPelletBridge" || ![1, 2].includes(b.format)) { toast(t("bkBad"), true); return; }
+  bkData = b; bkItems = bkItemsOf(b);
   const d = b.exported ? new Date(b.exported) : null, model = state && state.controller ? state.controller.stoveModel : null;
   let info = t("bkInfo", b.hostname || "?", b.firmware || "?", d ? fmtDate(d) + " " + fmtHM(d) : "?");
   if (b.stoveModel && model && b.stoveModel !== model) info += " " + t("bkModelDiff", b.stoveModel, model);
   $("bkInfo").textContent = info;
   const host = $("bkSections"); host.innerHTML = "";
-  for (const [k, label, def] of [["stove", "secStove", true], ["timers", "secTimers", true], ["mqtt", "secMqtt", true], ["network", "secNet", false], ["device", "secDevice", false], ["ui", "secUi", true]]) {
-    if (!b[k] || !Object.keys(b[k]).length) continue;
-    const lab = el("label", "bksec"), cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = def; cb.dataset.k = k; cb.dataset.l = label;
-    lab.append(cb, el("span", "", t(label))); host.appendChild(lab);
+  const allLab = el("label", "bksec bkall"), all = document.createElement("input"); all.type = "checkbox";
+  allLab.append(all, el("span", "", t("bkAll"))); host.appendChild(allLab);
+  const boxes = [];
+  for (const it of bkItems) {
+    const lab = el("label", "bksec"), cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = it.def; cb.dataset.id = it.id;
+    lab.append(cb, el("span", "", it.label)); host.appendChild(lab); boxes.push(cb);
   }
-  $("bkApply").disabled = false;
+  const sync = () => { const n = boxes.filter(c => c.checked).length; all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; $("bkApply").disabled = n === 0; };
+  boxes.forEach(c => c.onchange = sync); all.onchange = () => { boxes.forEach(c => c.checked = all.checked); sync(); };
+  sync();
   $("bkModal").classList.add("show");
 };
 $("bkCancel").onclick = () => $("bkModal").classList.remove("show");
 $("bkApply").onclick = async () => {
-  const b = bkData; if (!b) return;
-  const chosen = [...$("bkSections").querySelectorAll("input:checked")].map(c => c.dataset.k), errs = [];
+  if (!bkData) return;
+  const chosen = new Set([...$("bkSections").querySelectorAll("input[data-id]:checked")].map(c => c.dataset.id)), errs = [];
   const btn = $("bkApply"); btn.disabled = true; busy++;
   const step = async (path, params, body) => { try { await api("POST", path, params, body); } catch (e) { errs.push(path + ": " + e.message); } };
-  const section = k => { $("bkInfo").textContent = t("bkBusy", t({ stove: "secStove", timers: "secTimers", mqtt: "secMqtt", network: "secNet", device: "secDevice", ui: "secUi" }[k]).split(":")[0]); };
-  let restartBt = null;
+  let restart = false;
   try {
-    for (const k of chosen) {
-      section(k);
-      if (k === "stove") {
-        const s = b.stove;
-        if (s.setpoint != null) await step("/api/setpoint", { value: s.setpoint });
-        if (s.flamePower != null) await step("/api/flame", { power: s.flamePower });
-        if (s.fanSpeed != null) await step("/api/fan", { speed: s.fanSpeed });
-        if (s.energySaving) await step("/api/energysaving", { start: s.energySaving.start, stop: s.energySaving.stop });
-        if (s.beep != null) await step("/api/beep", { enabled: s.beep });
-        const burn = {}; if (s.combustionQuality) burn.combustionQuality = s.combustionQuality; if (s.pelletQuality) burn.pelletQuality = s.pelletQuality;
-        if (Object.keys(burn).length) await step("/api/burn", burn);
-      } else if (k === "timers") {
-        await step("/api/timers", null, { timers: b.timers });
-      } else if (k === "mqtt") {
-        await step("/api/mqtt", b.mqtt);   // no password: the current one is kept
-      } else if (k === "network") {
-        await step("/api/wifi", b.network);
-      } else if (k === "device") {
-        if (b.device.telnet != null) await step("/api/telnet", { enabled: b.device.telnet });
-        if (b.device.fwAutoCheck != null) await step("/api/firmware", { autoCheck: b.device.fwAutoCheck });
-        if (b.device.bluetooth != null && !(bt && bt.available === false) && (!bt || bt.enabled !== b.device.bluetooth)) restartBt = b.device.bluetooth;   // last: restarts the controller
-      } else if (k === "ui") {
-        for (const key of ["expert", "debug", "histVis", "theme"]) lsSet(key, b.ui[key]);
-        theme = ["light", "dark"].includes(lsGet("theme")) ? lsGet("theme") : "auto";
-        expert = lsGet("expert") === "1"; debug = lsGet("debug") === "1";
-        try { const v = JSON.parse(lsGet("histVis")); if (v) Object.assign(histVis, v); } catch (_) {}
-        applyExpert();
-      }
+    for (const it of bkItems) {
+      if (!chosen.has(it.id)) continue;
+      $("bkInfo").textContent = t("bkBusy", it.label.split(":")[0]);
+      try { await it.run(step); if (it.restart) restart = true; } catch (e) { errs.push(it.label.split(":")[0] + ": " + e.message); }
     }
-    if (restartBt !== null) await step("/api/bluetooth", { enabled: restartBt, restart: true });
+    if (restart) { $("bkInfo").textContent = t("restarting"); try { await bkFetch("/restart"); } catch (_) {} }
   } finally {
     busy--; btn.disabled = false; $("bkModal").classList.remove("show");
-    toast(errs.length ? t("bkDoneErr", errs.join("; ")) : t("bkDone"), errs.length > 0);
-    setTimeout(() => { poll(); loadTimers(); loadMqtt(); loadWifi(); loadFw(); loadBt(); loadSecurity(); renderHistory(); }, 800);
+    toast(errs.length ? t("bkDoneErr", errs.join("; ")) : t(restart ? "bkDoneRestart" : "bkDone"), errs.length > 0);
+    setTimeout(() => { poll(); loadTimers(); loadMqtt(); loadWifi(); loadFw(); loadBt(); loadSecurity(); renderHistory(); }, restart ? 12000 : 800);
   }
 };
 
