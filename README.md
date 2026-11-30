@@ -25,16 +25,19 @@ The full OpenAPI 3 specification is in [docs/openapi.json](docs/openapi.json). T
 | [docs/debugging.md](docs/debugging.md) | Serial link, live debugging, restart reason, core dump, firmware updates |
 | [docs/development.md](docs/development.md) | Building and uploading, partitions, CI and releases, unit tests, source layout |
 | [docs/discovered-values.md](docs/discovered-values.md) | What is known about the stove registers |
-| [hardware/README.md](hardware/README.md) | Controller board (draft): schematic, BOM, design choices |
+| [docs/hardware.md](docs/hardware.md) | The board: connecting the stove, power (USB / stove), the serial interface, LEDs, buzzer, buttons |
+| [hardware/README.md](hardware/README.md) | Board design: schematic, PCB, BOM, case, design choices, ordering |
 | [docs/openapi.json](docs/openapi.json) | OpenAPI 3 specification |
 
 ## Hardware
 
-An ESP32 dev board (`esp32doit-devkit-v1`) on a custom PCB:
+The OpenPelletBridge board: an ESP32-S3 module, USB-C, power from the stove (12 – 24 V) or USB, an isolated interface to the Micronova serial line, two RGB status LEDs, a buzzer and two buttons, 40 × 57 mm.
 
-<img src="img/pcb.png" width="200">
+<img src="hardware/img/pcb-3d.png" width="480">
 
-N-channel MOSFETs convert the 3.3 V TTL of the ESP32 to the 5 V TTL the stove expects. Micronova uses a single-wire serial bus where TX and RX are coupled, so everything the ESP32 transmits is also received; the firmware strips its own echo from the received bytes. The Fritzing design is in [Fritzing/](Fritzing/).
+Two optocouplers shift between the ESP32's 3.3 V and the stove's 5 V and keep the stove side galvanically isolated. Micronova uses a single-wire serial bus where TX and RX are coupled, so everything the controller transmits is also received; the firmware strips its own echo and uses it as a self-test. How the board works, how to connect it to the stove and how it is powered: [docs/hardware.md](docs/hardware.md); the design files, BOM and ordering: [hardware/README.md](hardware/README.md).
+
+The firmware also runs on an ESP32 DevKit (`esp32doit-devkit-v1`) with a hand-wired level shifter to the stove (pins in [src/board.h](src/board.h)); it is built without Bluetooth.
 
 ## Getting started
 
