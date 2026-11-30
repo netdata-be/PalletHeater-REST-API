@@ -87,7 +87,8 @@ scrape_configs:
 | `POST` | [`/api/diag/reset`](debugging.md#live-debugging) | Reset the serial counters (`serial=true`) and / or the crash counter (`crashes=true`) |
 | `GET` | [`/api/events`](#get-apievents) | Log of stove state changes and errors with exact times |
 | `GET` | [`/api/audit`](#get-apiaudit) | Audit log: the last 60 writes to the stove, who changed what from what to what |
-| `GET` `POST` | [`/api/bluetooth`](#apibluetooth) | Enable / disable Bluetooth (BLE) |
+| `GET` `POST` | [`/api/bluetooth`](#apibluetooth) | Bluetooth on / off for a firmware update (board only) |
+| `GET` `POST` | [`/api/backup`](#apibackup) | Full backup: every setting and file of the controller, restore per part |
 | `GET` `POST` | [`/api/mqtt`](#apimqtt) | MQTT settings and status |
 | `GET` | [`/api/loxone`](#apiloxone) | Stove values as one line of numbers (Loxone Virtual HTTP Input) |
 | `GET` `POST` | [`/api/loxone/config`](#apiloxone) | Loxone push settings and status |
@@ -636,10 +637,37 @@ curl -X POST "http://openpelletbridge.local/api/bluetooth?active=true"
 # {"result":"success","available":true,"active":true,"reason":"API 192.168.1.20","secondsLeft":600,"client":false,"updating":false}
 ```
 
-| Parameter | Values |
+| Field | Meaning |
 |---|---|
-| `enabled` | `true`, `false` |
-| `restart` | `true` to restart the controller right away when the setting changed (the stove keeps running) |
+| `active` | Bluetooth is on (POST: `true` = on for 10 min, `false` = off; `409` while an update runs) |
+| `reason` | Who or what switched it on (`API <ip>`, `button pressed 4 times`, `no WiFi`, telnet) |
+| `secondsLeft` | Until it switches off by itself; `0` = until WiFi is back (switched on for the lack of WiFi) |
+| `client` | A Bluetooth client is connected |
+| `updating` | A firmware update over Bluetooth is running |
+
+### `/api/backup`
+
+A full backup of the controller: every setting it stores (NVS: network, API key, HTTPS certificate and key, telnet, MQTT, Loxone, status LEDs, buzzer, pellets, pellet price, read planner, log levels, automatic update check) and every file on SPIFFS (history, week history, events, pellet use per day, Loxone input list). **It holds the passwords (MQTT, Loxone), the API key and the HTTPS key: keep the file safe.** Not in it: the WiFi network and its password (set in the config portal), firmware install and trial state. All three routes always need the API key (`X-API-Key`), also when the rest of the API is open.
+
+The web app (*Device* → *Back up settings*) adds the stove settings and the timers (read from the stove) and its own display choices, and asks per part what to restore (*Restore settings*); controller parts take effect after a restart, which it does at the end.
+
+```bash
+curl -H "X-API-Key: $KEY" http://openpelletbridge.local/api/backup > backup.json
+# {"firmware":"v2.2.0","nvs":{"mqtt":{"host":{"t":"str","v":"192.168.1.5"},"port":{"t":"u16","v":1883},...},...},
+#  "files":{"/hist_a.bin":"<base64>",...}}
+
+# restore one namespace (merged: keys not in the body stay) and one file, then restart
+curl -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+     -d '{"host":{"t":"str","v":"192.168.1.5"}}' "http://openpelletbridge.local/api/backup/nvs?ns=mqtt"
+curl -X POST -H "X-API-Key: $KEY" -F "file=@hist_a.bin" "http://openpelletbridge.local/api/backup/file?path=/hist_a.bin"
+curl -H "X-API-Key: $KEY" http://openpelletbridge.local/restart
+```
+
+| Route | |
+|---|---|
+| `GET /api/backup` | `nvs`: per namespace, per key `t` (type: `u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`, `str`, `blob` (base64)) and `v`; `files`: per path the content in base64 |
+| `POST /api/backup/nvs?ns=<namespace>` | Body: the keys of one namespace as in `nvs`. Only the namespaces above |
+| `POST /api/backup/file?path=/<name>` | Multipart upload (field `file`): the file is replaced as a whole (written to `<name>.tmp`, then renamed) |
 
 ### `/api/mqtt`
 

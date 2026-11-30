@@ -2574,19 +2574,20 @@
         "tags": [
           "Device"
         ],
-        "summary": "Bluetooth (BLE) setting",
+        "summary": "Bluetooth on / off for a firmware update (board only)",
+        "description": "Bluetooth only serves a firmware update (BLE_API.md) and is off normally: on for 10 min on demand (this route, the web app, the button 4x, telnet) or by itself when WiFi has not been connected for 60 s (until WiFi is back). Not stored.",
         "responses": {
           "200": {
             "description": "Success",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Bluetooth"
-                },
                 "example": {
-                  "enabled": true,
+                  "available": true,
                   "active": true,
-                  "restartRequired": false
+                  "reason": "API 192.168.1.20",
+                  "secondsLeft": 540,
+                  "client": false,
+                  "updating": false
                 }
               }
             }
@@ -2600,11 +2601,10 @@
         "tags": [
           "Device"
         ],
-        "summary": "Enable or disable Bluetooth (applied after a restart)",
-        "description": "Stored in NVS. With BLE off the controller skips BLE completely at boot and WiFi gets the radio to itself.",
+        "summary": "Switch Bluetooth on for a firmware update (10 min) or off",
         "parameters": [
           {
-            "name": "enabled",
+            "name": "active",
             "in": "query",
             "required": true,
             "schema": {
@@ -2614,30 +2614,21 @@
                 "false"
               ]
             }
-          },
-          {
-            "name": "restart",
-            "in": "query",
-            "required": false,
-            "description": "Restart right away when the setting changed",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true"
-              ]
-            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Saved",
+            "description": "Done",
             "content": {
               "application/json": {
                 "example": {
-                  "result": "success - restarting",
-                  "enabled": false,
+                  "result": "success",
+                  "available": true,
                   "active": true,
-                  "restartRequired": true
+                  "reason": "API 192.168.1.20",
+                  "secondsLeft": 600,
+                  "client": false,
+                  "updating": false
                 }
               }
             }
@@ -2647,10 +2638,183 @@
             "content": {
               "application/json": {
                 "example": {
-                  "result": "failed - expected enabled=true/false"
+                  "result": "failed - expected active=true/false"
                 }
               }
             }
+          },
+          "409": {
+            "description": "Built without Bluetooth, not available until the next restart (a network update took its memory), or off refused while an update runs",
+            "content": {
+              "application/json": {
+                "example": {
+                  "result": "failed - a firmware update over Bluetooth is running"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/backup": {
+      "get": {
+        "tags": [
+          "Device"
+        ],
+        "summary": "Full backup: every setting (NVS) and every SPIFFS file",
+        "description": "Holds the passwords (MQTT, Loxone), the API key and the HTTPS key. Always needs the API key. Not in it: the WiFi network and password, firmware install / trial state. nvs: per namespace, per key t (u8, i8, u16, i16, u32, i32, u64, i64, str, blob = base64) and v; files: per path the content in base64.",
+        "responses": {
+          "200": {
+            "description": "The backup",
+            "content": {
+              "application/json": {
+                "example": {
+                  "firmware": "v2.2.0",
+                  "nvs": {
+                    "mqtt": {
+                      "host": {
+                        "t": "str",
+                        "v": "192.168.1.5"
+                      },
+                      "port": {
+                        "t": "u16",
+                        "v": 1883
+                      }
+                    }
+                  },
+                  "files": {
+                    "/hist_a.bin": "AAEC..."
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/backup/nvs": {
+      "post": {
+        "tags": [
+          "Device"
+        ],
+        "summary": "Restore one NVS namespace of a backup (merged), restart to apply",
+        "parameters": [
+          {
+            "name": "ns",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "net",
+                "auth",
+                "https",
+                "telnet",
+                "mqtt",
+                "loxone",
+                "leds",
+                "buzzer",
+                "pellet",
+                "pelcost",
+                "plan",
+                "log",
+                "fwupd"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "host": {
+                  "t": "str",
+                  "v": "192.168.1.5"
+                },
+                "port": {
+                  "t": "u16",
+                  "v": 1883
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Written",
+            "content": {
+              "application/json": {
+                "example": {
+                  "result": "success",
+                  "written": 2,
+                  "skipped": 0
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown namespace or not a JSON object"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/backup/file": {
+      "post": {
+        "tags": [
+          "Device"
+        ],
+        "summary": "Restore one SPIFFS file of a backup (multipart field file), restart to apply",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "/hist_a.bin"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Written",
+            "content": {
+              "application/json": {
+                "example": {
+                  "result": "success",
+                  "bytes": 24576
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid path, SPIFFS full or no file"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -2872,7 +3036,7 @@
           "Device"
         ],
         "summary": "Status LED settings and what they show now (board with WS2812 LEDs only)",
-        "description": "Only on the OpenPelletBridge board (two WS2812 LEDs: LED1 system, LED2 stove); the ESP32 DevKit answers 404. `sys` / `stove`: the state each LED shows (overlays such as the button blink not included). Colours and patterns: docs/api.md.",
+        "description": "Only on the OpenPelletBridge board (two WS2812 LEDs: LED1 system, LED2 stove); the ESP32 DevKit answers 404. `sys` / `stove`: the state each LED shows (overlays such as the button blink not included). Colours and patterns: docs/api.md. `test`: the hardware test; while it runs also `phase` (led1Rainbow, led2Rainbow, colours, bothRainbow), `secondsLeft`, `lastSound` (the buzzer preset the last button press played, null before the first) and `soundsTotal`. For the LED mirror of the web app also: ms (the controller's clock), hold (0, 1 held, 2 full reset countdown; resetInMs), confirmMs, buttonMs, update (phase, done, total, dataAgeMs, phaseAgeMs, chunk) during a firmware update, test.elapsedMs / pressMs, and with ?looks=1 the colour table (looks: name, rgb, pattern, alt).",
         "responses": {
           "200": {
             "description": "Success",
@@ -2888,7 +3052,14 @@
                   "nightActive": false,
                   "sys": "connected",
                   "stove": "working",
-                  "stoveWarning": false
+                  "stoveWarning": false,
+                  "test": {
+                    "running": true,
+                    "phase": "led2Rainbow",
+                    "secondsLeft": 284,
+                    "lastSound": "double",
+                    "soundsTotal": 12
+                  }
                 }
               }
             }
@@ -2966,6 +3137,19 @@
               "minimum": 0,
               "maximum": 23
             }
+          },
+          {
+            "name": "test",
+            "in": "query",
+            "required": false,
+            "description": "Hardware test on / off (not stored; other parameters are ignored with it). Both LEDs run through their colours in a 20 s cycle, every press of the board's button plays the next buzzer sound; it ends 5 min after the last press. Also started by pressing the button 5 times and stopped by holding it 1 - 3 s.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
           }
         ],
         "responses": {
@@ -2997,6 +3181,54 @@
           },
           "404": {
             "description": "No status LEDs on this board"
+          }
+        }
+      }
+    },
+    "/api/button": {
+      "post": {
+        "tags": [
+          "Device"
+        ],
+        "summary": "The board's button pressed from the web app or a script (board only)",
+        "description": "down, then hold at least every 1.5 s while it stays down, then up. Decoded with the real button: 1x click, 2x LEDs, 3x buzzer, 4x Bluetooth for an update, 5x hardware test, held 3 s the full reset counts down, 8 s full reset (WiFi and SPIFFS erased). Without a hold for 1.5 s it is released by itself. Always needs the API key.",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "down",
+                "hold",
+                "up"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "example": {
+                  "result": "success",
+                  "pressed": true,
+                  "stage": "held",
+                  "resetInMs": 0
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid action"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "No button menu on this board (DevKit)"
           }
         }
       }
@@ -3525,6 +3757,186 @@
             }
           },
           {
+            "name": "updateStart",
+            "in": "query",
+            "required": false,
+            "description": "Sound on / off: a firmware update starts writing",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "updateStartPreset",
+            "in": "query",
+            "required": false,
+            "description": "Preset for updateStart",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "click",
+                "beep",
+                "double",
+                "rising",
+                "falling",
+                "two_tone",
+                "chime",
+                "tick",
+                "pip",
+                "long",
+                "alarm",
+                "siren"
+              ]
+            }
+          },
+          {
+            "name": "updateFailed",
+            "in": "query",
+            "required": false,
+            "description": "Sound on / off: a firmware update failed",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "updateFailedPreset",
+            "in": "query",
+            "required": false,
+            "description": "Preset for updateFailed",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "click",
+                "beep",
+                "double",
+                "rising",
+                "falling",
+                "two_tone",
+                "chime",
+                "tick",
+                "pip",
+                "long",
+                "alarm",
+                "siren"
+              ]
+            }
+          },
+          {
+            "name": "boot",
+            "in": "query",
+            "required": false,
+            "description": "Sound on / off: end of a normal start",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "bootPreset",
+            "in": "query",
+            "required": false,
+            "description": "Preset for boot",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "click",
+                "beep",
+                "double",
+                "rising",
+                "falling",
+                "two_tone",
+                "chime",
+                "tick",
+                "pip",
+                "long",
+                "alarm",
+                "siren"
+              ]
+            }
+          },
+          {
+            "name": "bluetoothOn",
+            "in": "query",
+            "required": false,
+            "description": "Sound on / off: Bluetooth switched on for a firmware update",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "bluetoothOnPreset",
+            "in": "query",
+            "required": false,
+            "description": "Preset for bluetoothOn",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "click",
+                "beep",
+                "double",
+                "rising",
+                "falling",
+                "two_tone",
+                "chime",
+                "tick",
+                "pip",
+                "long",
+                "alarm",
+                "siren"
+              ]
+            }
+          },
+          {
+            "name": "bluetoothOff",
+            "in": "query",
+            "required": false,
+            "description": "Sound on / off: Bluetooth switched off",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "bluetoothOffPreset",
+            "in": "query",
+            "required": false,
+            "description": "Preset for bluetoothOff",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "click",
+                "beep",
+                "double",
+                "rising",
+                "falling",
+                "two_tone",
+                "chime",
+                "tick",
+                "pip",
+                "long",
+                "alarm",
+                "siren"
+              ]
+            }
+          },
+          {
             "name": "play",
             "in": "query",
             "required": false,
@@ -3972,6 +4384,72 @@
         ]
       }
     },
+    "/api/loxone/find": {
+      "post": {
+        "summary": "Find Miniservers on the network",
+        "description": "Starts a UPnP / SSDP search in the background (M-SEARCH to 239.255.255.250:1900, about 3 s); read the result with GET.",
+        "responses": {
+          "202": {
+            "description": "Started"
+          },
+          "409": {
+            "description": "A test or a read of the Miniserver is running"
+          }
+        },
+        "tags": [
+          "Device"
+        ]
+      },
+      "get": {
+        "summary": "Miniservers found",
+        "responses": {
+          "200": {
+            "description": "`{\"running\":true}` while it searches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "running": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "found": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "host": {
+                            "type": "string"
+                          },
+                          "port": {
+                            "type": "integer"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "serial": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Device"
+        ]
+      }
+    },
     "/api/loxone/controls": {
       "post": {
         "summary": "Read the controls of the Miniserver",
@@ -4216,7 +4694,7 @@
     "/api/firmware": {
       "get": {
         "summary": "Firmware update status (GitHub releases)",
-        "description": "Running version and the latest GitHub release of netdata-be/PalletHeater-REST-API. Checked automatically when autoCheck is on: right at start-up, before HTTPS reserves its buffers; daily only while HTTPS is off (the check needs the memory of the HTTPS buffers, and the heap could be too fragmented afterwards to reserve them again). Never installs on its own.",
+        "description": "Running version and the latest GitHub release of netdata-be/PalletHeater-REST-API. Checked automatically when autoCheck is on: right at start-up, before HTTPS reserves its buffers; daily only while HTTPS is off (the check needs the memory of the HTTPS buffers, and the heap could be too fragmented afterwards to reserve them again). Never installs on its own. update (any firmware being written, from espota, upload, GitHub or Bluetooth; until the restart): source, state (writing, done, failed), done, total, percent, kbPerSecond, seconds, stalledSeconds.",
         "responses": {
           "200": {
             "description": "Update status",
@@ -6469,6 +6947,19 @@
               "retries": {
                 "type": "integer",
                 "description": "Extra attempts after a passing failure (up to 5 attempts per push)"
+              },
+              "miniserver": {
+                "type": "string",
+                "enum": ["online", "offline", "unknown", "off"],
+                "description": "Pushes only while online; offline = not reachable or not ready (GET /jdev/cfg/api asked until it answers)"
+              },
+              "miniserverVersion": {
+                "type": "string",
+                "nullable": true
+              },
+              "miniserverSinceSeconds": {
+                "type": "integer",
+                "nullable": true
               },
               "lastOkSecondsAgo": {
                 "type": "integer",
