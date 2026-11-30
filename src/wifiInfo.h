@@ -258,7 +258,9 @@ static void netwdPingGateway()
     if (!netwdPing) {
         esp_ping_config_t cfg = ESP_PING_DEFAULT_CONFIG();
         cfg.count = 3; cfg.interval_ms = 1000; cfg.timeout_ms = 1000;
-        cfg.task_stack_size = 2560;
+        // 4 KB: a failed send logs "ping_sock: send error" from this task, through the log
+        // capture (liveLog.h: logVprintf, 2 x vsnprintf); 2.5 KB overflowed (crash, 30/11/2026)
+        cfg.task_stack_size = 4096;
         cfg.target_addr.type = IPADDR_TYPE_V4;
         cfg.target_addr.u_addr.ip4.addr = (uint32_t)gw;
         esp_ping_callbacks_t cb = {};
