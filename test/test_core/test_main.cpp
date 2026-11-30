@@ -718,6 +718,12 @@ static void test_beep_presets()
         TEST_ASSERT_TRUE(p[i].count > 0);
         for (int s = 0; s < p[i].count; s++) TEST_ASSERT_TRUE(p[i].steps[s].hz == 0 || (p[i].steps[s].hz >= 1000 && p[i].steps[s].hz <= 6000));
     }
+    // william_tell: about 15 s
+    const pc::BeepPreset& wt = p[pc::beepPresetIndex("william_tell")];
+    uint32_t ms = 0;
+    for (int s = 0; s < wt.count; s++) ms += wt.steps[s].onMs + wt.steps[s].offMs;
+    TEST_ASSERT_TRUE(ms >= 14000 && ms <= 16000);
+    TEST_ASSERT_EQUAL(1, wt.repeat);
     TEST_ASSERT_EQUAL(-1, pc::beepPresetIndex("nope"));
     TEST_ASSERT_EQUAL(-1, pc::beepPresetIndex(nullptr));
 }

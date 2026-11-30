@@ -852,12 +852,26 @@ inline const BeepPreset* beepPresets(int& count)
     static const BeepStep lng[]     = { { 4000, 800, 0 } };
     static const BeepStep alarm[]   = { { 4000, 120, 80 }, { 4000, 120, 80 }, { 4000, 120, 600 } };
     static const BeepStep siren[]   = { { 3000, 250, 0 }, { 4500, 250, 0 } };
+    // ~15 s on the gallop of Rossini's William Tell Overture (1829, public domain), in C, an
+    // octave around 2 kHz: "da-da-DUM da-da-DUM da-da-DUM DUM DUM" (16ths, 8ths; 1 beat = 360 ms),
+    // four phrases twice, then a closing arpeggio. An approximation by ear, not the score.
+#define PC_WT(x, y, z) { 1568, 65, 25 }, { 1568, 65, 25 }, { 1568, 150, 30 }, { 1568, 65, 25 }, { 1568, 65, 25 }, \
+    { 1568, 150, 30 }, { 1568, 65, 25 }, { 1568, 65, 25 }, { x, 150, 30 }, { y, 150, 30 }, { z, 330, 30 }, { 0, 180, 0 }
+    static const BeepStep tell[]    = {
+        PC_WT(2093, 2349, 2637), PC_WT(2637, 2093, 2349), PC_WT(2093, 2349, 2637), PC_WT(2637, 2349, 2093),
+        PC_WT(2093, 2349, 2637), PC_WT(2637, 2093, 2349), PC_WT(2093, 2349, 2637), PC_WT(2637, 2349, 2093),
+        { 2093, 150, 30 }, { 2637, 150, 30 }, { 3136, 150, 30 }, { 4186, 500, 0 },
+    };
+#undef PC_WT
+    // start-up: a quick major arpeggio up, a bounce, the high note held (~1.1 s)
+    static const BeepStep happy[]   = { { 2093, 80, 15 }, { 2637, 80, 15 }, { 3136, 80, 15 }, { 4186, 160, 60 },
+                                        { 3136, 80, 15 }, { 4186, 320, 0 } };
 #define PC_BEEP(n, s, r) { n, s, (uint8_t)(sizeof(s) / sizeof(s[0])), r }
     static const BeepPreset P[] = {
         PC_BEEP("click", click, 1), PC_BEEP("beep", beep, 1), PC_BEEP("double", dbl, 1),
         PC_BEEP("rising", rising, 1), PC_BEEP("falling", falling, 1), PC_BEEP("two_tone", twoTone, 1),
         PC_BEEP("chime", chime, 1), PC_BEEP("tick", tick, 1), PC_BEEP("pip", pip, 1), PC_BEEP("long", lng, 1),
-        PC_BEEP("alarm", alarm, 0), PC_BEEP("siren", siren, 0),
+        PC_BEEP("alarm", alarm, 0), PC_BEEP("siren", siren, 0), PC_BEEP("william_tell", tell, 1), PC_BEEP("happy", happy, 1),
     };
 #undef PC_BEEP
     count = (int)(sizeof(P) / sizeof(P[0]));

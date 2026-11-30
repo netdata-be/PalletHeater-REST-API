@@ -668,7 +668,7 @@ curl http://openpelletbridge.local/api/buzzer
 #  "events":{"button":{"enabled":true,"preset":"click"},"success":{"enabled":true,"preset":"rising"},
 #            "reserve":{"enabled":true,"preset":"two_tone"},"countdown":{"enabled":true,"preset":"tick"},
 #            "alarm":{"enabled":true,"preset":"alarm"}},
-#  "presets":["click","beep","double","rising","falling","two_tone","chime","tick","pip","long","alarm","siren"],
+#  "presets":["click","beep","double","rising","falling","two_tone","chime","tick","pip","long","alarm","siren","william_tell","happy"],
 #  "playing":null,"muted":false}
 
 curl -X POST "http://openpelletbridge.local/api/buzzer?volume=60&quiet=true&quietFrom=22:30&quietTo=07:00"

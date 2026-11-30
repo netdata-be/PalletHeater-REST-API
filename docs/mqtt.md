@@ -45,7 +45,7 @@ Commands go to `<prefix>/set/<name>`. The result is published (not retained) on 
 | `energy_saving` | `ON` / `OFF`. Off sets both offsets to 0 (the stove has no separate switch); on restores the last offsets (default +1 / −1) |
 | `es_stop`, `es_start` | 0 – 3 °C |
 | `buzzer` | S3 board only: `ON` / `OFF`, all event sounds of the board's buzzer (stored, as in [`/api/buzzer`](api.md#apibuzzer)) |
-| `buzzer_preset` | S3 board only: the sound for `buzzer_play`, one of the presets (`click`, `beep`, `double`, `rising`, `falling`, `two_tone`, `chime`, `tick`, `pip`, `long`, `alarm`, `siren`; default `beep`, not stored) |
+| `buzzer_preset` | S3 board only: the sound for `buzzer_play`, one of the presets (`click`, `beep`, `double`, `rising`, `falling`, `two_tone`, `chime`, `tick`, `pip`, `long`, `alarm`, `siren`, `william_tell` (~15 s, the gallop of the William Tell Overture), `happy` (plays at start-up); default `beep`, not stored) |
 | `buzzer_play` | S3 board only: `PRESS` (or empty) plays `buzzer_preset`, a preset name plays that one. Only while the buzzer is on; `alarm` / `siren` play 3 times |
 | `buzzer_stop` | S3 board only: any payload stops the sound; a sounding error alarm stays silent until the error is gone |
 
