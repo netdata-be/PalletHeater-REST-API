@@ -279,14 +279,15 @@ details.tbl th:first-child,details.tbl td:first-child{text-align:left}
 @media (max-width:420px){.mqform{grid-template-columns:1fr}}
 .loxdisc{grid-column:1/-1;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .loxdisc button{padding:5px 10px;font-size:13px}
-.loxmap{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.5fr) minmax(0,1.5fr);gap:4px 10px;align-items:start}
+.loxmap{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:start}
 .loxmap .lxg{grid-column:1/-1;font-weight:650;color:var(--text);margin-top:8px;padding-bottom:2px;border-bottom:1px solid var(--line)}
 .loxmap .lxk{display:flex;flex-direction:column;color:var(--text);padding-top:6px;min-width:0}
 .loxmap .lxk code{font-size:11px;color:var(--muted)}
-.loxmap .lxv{padding-top:6px;color:var(--muted);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.loxmap .lxi{display:flex;flex-direction:column;gap:2px;min-width:0}
+.loxmap .lxv{padding-top:6px;color:var(--muted);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:45vw;text-align:right}
+.loxmap .lxi{grid-column:1/-1;display:flex;flex-direction:column;gap:2px;min-width:0;padding-bottom:8px}
 .loxmap small,.mqform label small{font-size:11px;overflow-wrap:anywhere}
-@media (max-width:420px){.loxmap{grid-template-columns:minmax(0,1fr) auto}.loxmap .lxi{grid-column:1/-1}}
+.loxfound{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.loxfound button{padding:5px 10px;font-size:13px}
 .loxtest{font-size:13px;display:flex;flex-direction:column;gap:4px;margin:0 0 10px}
 .loxtest div{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .fwprog{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:0 0 10px}
@@ -718,6 +719,8 @@ button.mini{padding:1px 8px;font-size:11px;font-weight:550;border-radius:7px;mar
     <form id="loxForm" class="mqform" hidden autocomplete="off">
       <label><span>Miniserver</span><input id="lxHost" placeholder="192.168.1.20" spellcheck="false"></label>
       <label><span data-i="loxPort"></span><input id="lxPort" type="number" min="1" max="65535" placeholder="80"></label>
+      <div class="loxdisc"><button type="button" id="lxFind" data-i="loxFind"></button><span class="muted" id="lxFindInfo"></span></div>
+      <div class="loxfound" id="lxFound"></div>
       <label><span data-i="mqttUser"></span><input id="lxUser" spellcheck="false" autocomplete="off"></label>
       <label><span data-i="mqttPass"></span><input id="lxPass" type="password" autocomplete="new-password"></label>
       <label><span data-i="loxPush"></span><input type="checkbox" id="lxPush"></label>
@@ -905,6 +908,8 @@ const I18N = {
     rsEchoShort:"echo incomplete ({0} of {1} bytes): bus not connected?", rsNoAnswer:"echo OK, the stove did not answer ({0} of {1} bytes)", rsWrongConfirm:"the stove confirmed another address / value",
     mqttNeedHost:"Set the broker first", mqttOnToast:"MQTT on", mqttOffToast:"MQTT off",
     btNone:"Not in this firmware (built without Bluetooth)", loxLang:"Language of the texts", loxLangAuto:"As the remote control", loxLangNow:"Texts",
+    loxMsOnline:"online", loxMsOffline:"offline / not ready – pushes paused", loxSince:"for {0}",
+    loxFind:"Find Miniserver", loxFinding:"Searching the network…", loxFoundN:"{0} found – click to use it", loxFoundNone:"No Miniserver found (UPnP / SSDP) – type its address",
     auditTitle:"Audit log", auditRefresh:"Refresh", auditInfo:"{0} writes since the start; the last {1} are kept (in memory, lost at a restart).", auditEmpty:"No writes to the stove since the start.",
     auditWhen:"When", auditBy:"By", auditReg:"Register", auditChange:"Change", auditResult:"Result", auditOk:"written", auditFail:"failed", auditNone:"Not available (older firmware)",
     h_audit:"Every write to the stove since the controller started (the last 60, kept in memory): when, who (web app or API with the client's address, Loxone, MQTT, telnet, Bluetooth, a timer of the controller), the register, its value before and after (with what it means) and whether the stove confirmed it. A write of a value the register already held is left out of the stove and of this log (counted in /api/state serial.writesUnchanged). GET /api/audit.",
@@ -1104,6 +1109,8 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     rsEchoShort:"echo onvolledig ({0} van {1} bytes): bus niet verbonden?", rsNoAnswer:"echo OK, de kachel antwoordde niet ({0} van {1} bytes)", rsWrongConfirm:"de kachel bevestigde een ander adres / andere waarde",
     mqttNeedHost:"Stel eerst de broker in", mqttOnToast:"MQTT aan", mqttOffToast:"MQTT uit",
     btNone:"Niet in deze firmware (gebouwd zonder Bluetooth)", loxLang:"Taal van de teksten", loxLangAuto:"Zoals de afstandsbediening", loxLangNow:"Teksten",
+    loxMsOnline:"online", loxMsOffline:"offline / niet klaar – pushes gepauzeerd", loxSince:"sinds {0}",
+    loxFind:"Miniserver zoeken", loxFinding:"Bezig met zoeken in het netwerk…", loxFoundN:"{0} gevonden – klik om te gebruiken", loxFoundNone:"Geen Miniserver gevonden (UPnP / SSDP) – typ zijn adres",
     auditTitle:"Actielogboek", auditRefresh:"Vernieuwen", auditInfo:"{0} schrijfopdrachten sinds de start; de laatste {1} worden bijgehouden (in het geheugen, weg na een herstart).", auditEmpty:"Nog geen schrijfopdrachten naar de kachel sinds de start.",
     auditWhen:"Wanneer", auditBy:"Door", auditReg:"Register", auditChange:"Wijziging", auditResult:"Resultaat", auditOk:"geschreven", auditFail:"mislukt", auditNone:"Niet beschikbaar (oudere firmware)",
     h_audit:"Elke schrijfopdracht naar de kachel sinds de controller startte (de laatste 60, in het geheugen): wanneer, door wie (webapp of API met het adres van de client, Loxone, MQTT, telnet, Bluetooth, een timer van de controller), het register, de waarde ervoor en erna (met de betekenis) en of de kachel ze bevestigde. Een waarde die al in het register stond, wordt niet naar de kachel geschreven en staat niet in dit logboek (geteld in /api/state serial.writesUnchanged). GET /api/audit.",
@@ -2387,8 +2394,11 @@ function renderLox() {
   $("loxEdit").disabled = false; $("loxTest").disabled = false;
   const s = c.status || {}, on = c.push;
   const failing = s.lastError && (s.lastOkSecondsAgo == null || s.lastErrorSecondsAgo < s.lastOkSecondsAgo);
-  const rows = [[t("status"), !on ? pill(t("mqttOff"), "") : failing ? pill(t("loxErr"), "err") : pill(t("loxOk"), "ok")]];
-  rows.push(["Miniserver", c.host ? c.host + ":" + c.port : "–"]);
+  const off = s.miniserver === "offline";
+  const rows = [[t("status"), !on ? pill(t("mqttOff"), "") : off ? pill(t("loxMsOffline"), "err") : failing ? pill(t("loxErr"), "err") : pill(t("loxOk"), "ok")]];
+  const ms = s.miniserver === "online" ? t("loxMsOnline") + (s.miniserverVersion ? " (" + s.miniserverVersion + ")" : "") : off ? t("loxMsOffline") : "";
+  const since = s.miniserverSinceSeconds != null && ms ? " · " + t("loxSince", fmtDelta(s.miniserverSinceSeconds)) : "";
+  rows.push(["Miniserver", (c.host ? c.host + ":" + c.port : "–") + (ms ? " · " + ms + since : "")]);
   rows.push([t("loxPushRow"), c.push ? t("loxPushCount", s.pushes ?? 0, s.pushFailed ?? 0) : t("off")]);
   const n = Object.keys(c.map || {}).length;
   rows.push([t("loxTargets"), n + (c.switch ? " + " + t("loxSwitchShort") : "")]);
@@ -2459,6 +2469,22 @@ $("lxSwitch").oninput = () => { $("lxSwitchName").textContent = loxCtlName($("lx
 $("loxForm").onsubmit = async e => {
   e.preventDefault();
   try { await saveLox(t("loxSaved")); $("loxForm").hidden = true; } catch (_) {}
+};
+$("lxFind").onclick = async () => {
+  const b = $("lxFind"), info = $("lxFindInfo"), box = $("lxFound");
+  b.disabled = true; info.textContent = t("loxFinding"); box.innerHTML = "";
+  try {
+    const r = await loxJob("/api/loxone/find");
+    const f = r.found || [];
+    info.textContent = f.length ? t("loxFoundN", f.length) : (r.error || t("loxFoundNone"));
+    for (const m of f) {
+      const btn = el("button", "", [m.name, m.host + (m.port && m.port != 80 ? ":" + m.port : ""), m.version].filter(Boolean).join(" · "));
+      btn.type = "button";
+      btn.onclick = () => { $("lxHost").value = m.host; $("lxPort").value = m.port || 80; box.innerHTML = ""; info.textContent = ""; };
+      box.appendChild(btn);
+    }
+  } catch (e) { info.textContent = e.message; }
+  finally { b.disabled = false; }
 };
 $("lxDiscover").onclick = async () => {
   const b = $("lxDiscover"), info = $("lxDiscInfo");

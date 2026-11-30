@@ -130,12 +130,20 @@ static volatile uint32_t loxEchoAt = 0;         // millis() of a command from Lo
 static volatile int      loxPowerCmdVal = -1;   // power command from Loxone: -1 none, 0 / 1 accepted, 2 refused
 // status (written by the task)
 static uint32_t loxPushes = 0, loxPushFail = 0;
+// Is the Miniserver there? Pushes only while it is online; offline (not reachable, or still
+// starting: 5xx) the task asks GET /jdev/cfg/api (public, no login) until it answers, then sends
+// everything again (a restarted Miniserver has empty virtual inputs).
+enum : uint8_t { LXM_UNKNOWN, LXM_OFFLINE, LXM_ONLINE };
+static volatile uint8_t loxMs = LXM_UNKNOWN;
+static uint32_t loxMsSince = 0, loxMsContact = 0;   // millis(): state since, last answer of the Miniserver
+static String   loxMsVersion;                       // its firmware version (from /jdev/cfg/api), under loxMux
 static uint32_t loxLastOkMs = 0, loxLastErrMs = 0;
 static String   loxLastError;                    // under loxMux
 // jobs for the task: test and reading the controls of the Miniserver
-static volatile uint8_t loxJob = 0;              // 1 test, 2 controls
+static volatile uint8_t loxJob = 0;              // 1 test, 2 controls, 3 find Miniservers
 static volatile bool    loxJobBusy = false;
 static String   loxTestResult;                   // JSON, under loxMux
+static String   loxFound;                         // Miniservers found (JSON), under loxMux
 static String   loxControls;                     // error of the last read (JSON), under loxMux; "" = see the file
 
 struct LoxLock {
@@ -414,6 +422,7 @@ static int loxGet(const LoxoneConfig& c, const String& path, int& llCode, String
     int code = http.GET();
     uint32_t ms = millis() - t0;
     if (code <= 0) { err = String("Miniserver ") + c.host + ":" + c.port + " not reachable (" + http.errorToString(code) + ", after " + ms + " ms)"; http.end(); return code; }
+    loxMsContact = millis();   // it answered (whatever the answer)
     String body = http.getSize() > 4096 ? String("") : http.getString();   // the LL answer is small
     String retryAfter = http.header("Retry-After");
     http.end();
@@ -443,7 +452,7 @@ static int loxGet(const LoxoneConfig& c, const String& path, int& llCode, String
 
 // one value to a virtual input: LXP_OK, LXP_REFUSED (the Miniserver answered, but not this
 // input: only this one is retried later) or LXP_DOWN (no connection / login refused: stop the round)
-enum { LXP_OK, LXP_REFUSED, LXP_DOWN };
+enum { LXP_OK, LXP_REFUSED, LXP_DOWN, LXP_AUTH };   // LXP_DOWN: not there or not ready (pause), LXP_AUTH: login refused
 // A passing failure (no connection, refused connection, time-out, HTTP 5xx / 429 such as the 503
 // the Miniserver gives now and then) is tried again at once: at most LOX_TRIES attempts, the
 // pauses growing (250 ms .. 2 s). A login refused (401 / 403) or an input the Miniserver does not
@@ -472,9 +481,29 @@ static int loxPushOne(const LoxoneConfig& c, const String& target, const String&
     }
     if (attempt > 1) err += String(" (") + attempt + " attempts)";
     loxPushFail++; if (!err.length()) err = "no answer";
-    bool down = code <= 0 || code == 401 || code == 403;
-    loxSetError("push " + target + " = " + value + ": " + err, down);
-    return down ? LXP_DOWN : LXP_REFUSED;
+    bool auth = code == 401 || code == 403, down = code <= 0 || code == 429 || (code >= 500 && code != 501);
+    loxSetError("push " + target + " = " + value + ": " + err, auth || down);
+    return auth ? LXP_AUTH : down ? LXP_DOWN : LXP_REFUSED;
+}
+
+// GET /jdev/cfg/api: answers without a login, also while the program is not running yet?
+// Not known; a push that gets 5xx after that sets the Miniserver offline again.
+static bool loxProbe(const LoxoneConfig& c, String& err)
+{
+    int ll; String val;
+    int code = loxGet(c, "/jdev/cfg/api", ll, &val, err);
+    if (code != 200 || (ll >= 0 && ll != 200)) { if (!err.length()) err = String("HTTP ") + code; return false; }
+    int a = val.indexOf("'version':'");
+    String v = a >= 0 ? val.substring(a + 11, val.indexOf('\'', a + 11)) : String("");
+    LoxLock l; loxMsVersion = v;
+    return true;
+}
+static void loxMsSet(uint8_t st, const LoxoneConfig& c, const String& why)
+{
+    if (st == loxMs) return;
+    if (st == LXM_ONLINE) LOGI("loxone", "Miniserver %s online%s%s - pushes on, all values again", c.host.c_str(), loxMsVersion.length() ? " (version " : "", loxMsVersion.length() ? (loxMsVersion + ")").c_str() : "");
+    else if (st == LXM_OFFLINE) LOGW("loxone", "Miniserver %s offline or not ready (%s) - pushes paused until it answers", c.host.c_str(), why.c_str());
+    loxMs = st; loxMsSince = millis();
 }
 
 // what was pushed last, per key (task only)
@@ -482,13 +511,14 @@ struct LoxSent { String text; float val = 0; uint32_t at = 0, refusedAt = 0; boo
 
 static void loxJobTest(const LoxoneConfig& c, const LoxSnap& s, LoxSent* sent);
 static void loxJobControls(const LoxoneConfig& c);
+static void loxJobFind();
 
 static void loxTask(void*)
 {
     static LoxSent sent[LX_TOTAL];
     LoxoneConfig c; uint32_t ver = 0;
     LoxSnap s;
-    uint32_t lastFull = 0, backoffUntil = 0, graceUntil = 0, lastPush = 0;
+    uint32_t lastFull = 0, backoffUntil = 0, graceUntil = 0, lastPush = 0, lastProbe = 0, probeEvery = 0;
     int switchSent = -1;   // -1 not pushed yet
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(200));
@@ -500,12 +530,31 @@ static void loxTask(void*)
         { LoxLock l; s = loxSnap; }
         if (loxJob && !loxJobBusy) {
             uint8_t j = loxJob; loxJobBusy = true;
-            if (j == 1) loxJobTest(c, s, sent); else loxJobControls(c);
+            if (j == 1) loxJobTest(c, s, sent); else if (j == 2) loxJobControls(c); else loxJobFind();
             loxJob = 0; loxJobBusy = false;
         }
         if (!s.valid || otaActive || WiFi.status() != WL_CONNECTED || !c.host.length()) continue;
         uint32_t now = millis();
-        if (!c.push || (backoffUntil && (int32_t)(now - backoffUntil) < 0) || now - lastPush < 1000) continue;
+        if (!c.push) { loxMs = LXM_UNKNOWN; continue; }
+        // the Miniserver: offline / not known -> ask every 10 s .. 60 s; online and no answer for
+        // 60 s (no pushes) -> ask too: a restart is noticed and everything is sent again
+        if (loxMs != LXM_ONLINE || (now - loxMsContact >= 60000 && now - lastProbe >= 60000)) {
+            if (loxMs != LXM_ONLINE && lastProbe && now - lastProbe < probeEvery) continue;
+            lastProbe = now;
+            String perr;
+            if (loxProbe(c, perr)) {
+                if (loxMs != LXM_ONLINE) {
+                    loxMsSet(LXM_ONLINE, c, "");
+                    for (auto& x : sent) { x.done = false; x.refusedAt = 0; }
+                    switchSent = -1; lastFull = 0; backoffUntil = 0; probeEvery = 10000;
+                }
+            } else {
+                loxMsSet(LXM_OFFLINE, c, perr);
+                probeEvery = probeEvery ? (probeEvery * 2 > 60000 ? 60000 : probeEvery * 2) : 10000;
+                continue;
+            }
+        }
+        if ((backoffUntil && (int32_t)(now - backoffUntil) < 0) || now - lastPush < 1000) continue;
         lastPush = now;
         bool full = !lastFull || now - lastFull >= 300000UL;
         if (full) lastFull = now;
@@ -525,7 +574,7 @@ static void loxTask(void*)
             int r = loxPushOne(c, c.sw, s.powerStable ? "On" : "Off", err);
             if (r == LXP_OK) { switchSent = s.powerStable; switchRefusedAt = 0; }
             else if (r == LXP_REFUSED) switchRefusedAt = now | 1;
-            else failed = true;
+            else { failed = true; if (r == LXP_DOWN) loxMsSet(LXM_OFFLINE, c, err); }
         }
         for (int i = 0; i < LX_TOTAL && !failed; i++) {
             if (!c.target[i].length()) continue;
@@ -545,9 +594,10 @@ static void loxTask(void*)
             int r = loxPushOne(c, c.target[i], txt, err);
             if (r == LXP_OK) { x.text = txt; x.val = i < LX_NUM ? s.v[i] : 0; x.at = now; x.done = true; x.refusedAt = 0; }
             else if (r == LXP_REFUSED) x.refusedAt = now | 1;
-            else failed = true;
+            else { failed = true; if (r == LXP_DOWN) loxMsSet(LXM_OFFLINE, c, err); }
         }
-        if (failed) { backoffUntil = now + 15000; lastFull = full ? 0 : lastFull; }   // retry in 15 s; a full round again
+        // not there / not ready: offline (asked until it answers, then everything again); login refused: again in 15 s
+        if (failed) { if (loxMs == LXM_OFFLINE) { lastProbe = now; probeEvery = 10000; } else backoffUntil = now + 15000; lastFull = full ? 0 : lastFull; }
         else backoffUntil = 0;
     }
 }
@@ -729,6 +779,66 @@ static void loxJobControls(const LoxoneConfig& c)
     LoxLock l; loxControls = ""; serializeJson(d, loxControls);
 }
 
+// Miniservers on the network, with SSDP (UPnP): an M-SEARCH to 239.255.255.250:1900; a Miniserver
+// answers with "SERVER: Loxone Miniserver <name> UPnP/1.0" and its LOCATION (http://<ip>:<port>/upnp.xml),
+// which gives its serial number and firmware version. (It is not in mDNS: _loxone._tcp is the Audioserver.)
+static String loxXmlTag(const String& x, const char* tag)
+{
+    String o = String("<") + tag + ">", c = String("</") + tag + ">";
+    int a = x.indexOf(o), b = a >= 0 ? x.indexOf(c, a) : -1;
+    return a >= 0 && b > a ? x.substring(a + o.length(), b) : String("");
+}
+static void loxJobFind()
+{
+    DynamicJsonDocument d(3072);
+    JsonArray a = d.createNestedArray("found");
+    WiFiUDP udp;
+    if (!udp.begin(0)) { d["error"] = "no UDP socket"; }
+    else {
+        const char* q = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: upnp:rootdevice\r\n\r\n";
+        std::vector<String> locs;
+        for (int k = 0; k < 2; k++) {   // twice: UDP can get lost
+            udp.beginPacket(IPAddress(239, 255, 255, 250), 1900); udp.write((const uint8_t*)q, strlen(q)); udp.endPacket();
+            uint32_t t0 = millis();
+            while (millis() - t0 < 1500) {
+                int n = udp.parsePacket();
+                if (n <= 0) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+                char buf[768]; n = udp.read(buf, sizeof(buf) - 1); buf[n > 0 ? n : 0] = 0;
+                String r(buf), up = r; up.toLowerCase();
+                if (up.indexOf("loxone miniserver") < 0) continue;
+                int li = up.indexOf("\nlocation:");
+                if (li < 0) continue;
+                String loc = r.substring(li + 10, r.indexOf('\r', li + 10)); loc.trim();
+                bool known = false; for (auto& l : locs) if (l == loc) known = true;
+                if (!known && locs.size() < 8) locs.push_back(loc);
+            }
+        }
+        udp.stop();
+        for (auto& loc : locs) {   // http://<ip>:<port>/upnp.xml
+            String hp = loc.substring(loc.indexOf("//") + 2); hp = hp.substring(0, hp.indexOf('/'));
+            int col = hp.indexOf(':');
+            JsonObject o = a.createNestedObject();
+            o["host"] = col > 0 ? hp.substring(0, col) : hp;
+            o["port"] = col > 0 ? hp.substring(col + 1).toInt() : 80;
+            WiFiClient net; HTTPClient http;
+            http.setConnectTimeout(2000); http.setTimeout(3000);
+            if (http.begin(net, loc) && http.GET() == 200) {
+                String x = http.getSize() > 0 && http.getSize() < 8192 ? http.getString() : String("");
+                o["name"] = loxXmlTag(x, "friendlyName");
+                o["serial"] = loxXmlTag(x, "serialNumber");
+                // modelDescription: "... (Loxone Miniserver: *<hex name> <ip>:<port> <serial> <version> ..."
+                String md = loxXmlTag(x, "modelDescription"), sn = loxXmlTag(x, "serialNumber");
+                int si = sn.length() ? md.indexOf(sn + " ") : -1;
+                if (si >= 0) { String v = md.substring(si + sn.length() + 1); v = v.substring(0, v.indexOf(' ')); o["version"] = v; }
+            }
+            http.end();
+        }
+    }
+    String out; serializeJson(d, out);
+    LOGI("loxone", "search: %u Miniserver(s) found", (unsigned)a.size());
+    LoxLock l; loxFound = out;
+}
+
 // ── hooks from the routes ───────────────────────────────────────────────────
 static bool loxFromLoxone() { return wm.server->header("X-Source").equalsIgnoreCase("loxone"); }
 
@@ -823,6 +933,9 @@ void handleRouteLoxoneConfig()
     st["pushes"] = loxPushes; st["pushFailed"] = loxPushFail;
     st["retries"] = loxRetries;   // extra attempts after a passing failure (pushFailed: still failed after all)
     uint32_t now = millis();
+    st["miniserver"] = !c.push ? "off" : loxMs == LXM_ONLINE ? "online" : loxMs == LXM_OFFLINE ? "offline" : "unknown";
+    { LoxLock l; if (loxMsVersion.length()) st["miniserverVersion"] = loxMsVersion; else st["miniserverVersion"] = nullptr; }
+    if (loxMsSince && loxMs != LXM_UNKNOWN) st["miniserverSinceSeconds"] = (now - loxMsSince) / 1000; else st["miniserverSinceSeconds"] = nullptr;
     if (loxLastOkMs) st["lastOkSecondsAgo"] = (now - loxLastOkMs) / 1000; else st["lastOkSecondsAgo"] = nullptr;
     if (lastErr.length()) { st["lastError"] = lastErr; st["lastErrorSecondsAgo"] = (now - loxLastErrMs) / 1000; }
     else { st["lastError"] = nullptr; st["lastErrorSecondsAgo"] = nullptr; }
@@ -852,6 +965,24 @@ void handleRouteLoxoneTest()
     String r;
     { LoxLock l; r = loxTestResult; }
     if (loxJob == 1 || (loxJobBusy && !r.length())) { wm.server->send(200, "application/json; charset=utf-8", "{\"running\":true}"); return; }
+    wm.server->send(200, "application/json; charset=utf-8", r.length() ? r : String("{\"running\":false}"));
+}
+
+// POST /api/loxone/find -> searches the network for Miniservers (SSDP, ~3 s, 202); GET -> the result:
+// {"found":[{"host":"192.168.50.30","port":80,"name":"Kapelweg","serial":"504F94A004E9","version":"17.3.11.27"}]}
+void handleRouteLoxoneFind()
+{
+    if (wm.server->method() == HTTP_POST) {
+        if (loxJob || loxJobBusy) { wm.server->send(409, "application/json; charset=utf-8", "{\"result\":\"failed - a test or a read of the Miniserver is running\"}"); return; }
+        { LoxLock l; loxFound = ""; }
+        loxJob = 3;
+        wm.server->send(202, "application/json; charset=utf-8", "{\"result\":\"started\"}");
+        return;
+    }
+    if (wm.server->method() != HTTP_GET) { wm.server->send(405); return; }
+    String r;
+    { LoxLock l; r = loxFound; }
+    if (loxJob == 3 || (loxJobBusy && !r.length())) { wm.server->send(200, "application/json; charset=utf-8", "{\"running\":true}"); return; }
     wm.server->send(200, "application/json; charset=utf-8", r.length() ? r : String("{\"running\":false}"));
 }
 

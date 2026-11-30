@@ -93,6 +93,7 @@ scrape_configs:
 | `GET` `POST` | [`/api/loxone/config`](#apiloxone) | Loxone push settings and status |
 | `GET` `POST` | [`/api/loxone/test`](#apiloxone) | Test the Miniserver connection (background) |
 | `GET` `POST` | [`/api/loxone/controls`](#apiloxone) | Read the controls of the Miniserver, search them |
+| `GET` `POST` | [`/api/loxone/find`](#apiloxone) | Find Miniservers on the network (UPnP / SSDP) |
 | `GET` `POST` | [`/api/buzzer`](#apibuzzer) | Buzzer of the S3 board: settings, test sounds (404 on the DevKit) |
 | `GET` `POST` | [`/api/wifi`](#apiwifi) | WiFi status, network, hostname and DHCP / static IP |
 | `GET` | [`/api/wifi/scan`](#apiwifi) | WiFi networks in range |
@@ -745,6 +746,12 @@ curl "http://openpelletbridge.local/api/loxone/controls?q=kachel"
 ```
 
 `ids=<uuid or name>,…` looks up exact entries (the web app shows the names of the inputs already set).
+
+```bash
+curl -X POST http://openpelletbridge.local/api/loxone/find      # UPnP / SSDP search, ~3 s
+curl http://openpelletbridge.local/api/loxone/find
+# {"found":[{"host":"192.168.1.20","port":80,"name":"Home","serial":"504F94A0xxxx","version":"17.3.11.27"}]}
+```
 
 ### `/api/wifi`
 

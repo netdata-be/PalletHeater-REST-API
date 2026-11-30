@@ -173,6 +173,7 @@ static void registerRoutes()
     wm.server->on("/api/loxone/config", authed(handleRouteLoxoneConfig));
     wm.server->on("/api/loxone/test", authed(handleRouteLoxoneTest));
     wm.server->on("/api/loxone/controls", authed(handleRouteLoxoneControls));
+    wm.server->on("/api/loxone/find", authed(handleRouteLoxoneFind));
     wm.server->on("/api/wifi/scan", authed(handleRouteWifiScan));
     wm.server->on("/api/wifi", authed(handleRouteWifi));
     wm.server->on("/api/firmware", authed(handleRouteFirmware));
