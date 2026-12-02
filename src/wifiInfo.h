@@ -112,7 +112,9 @@ static void apNoteOutage(const uint8_t* b)
 }
 static void netRoamLoop()
 {
-    if (!wifiConnected || netWifiBusy() || otaActive || WiFi.status() != WL_CONNECTED) { roamScanning = false; return; }
+    // not while a download or a push runs: the reconnect would cut it off (02/12/2026: the GitHub
+    // check at start-up failed with IncompleteInput, a roam 5 s after it began)
+    if (!wifiConnected || netWifiBusy() || otaActive || fwBusy || pushBusy || WiFi.status() != WL_CONNECTED) { roamScanning = false; return; }
     if (roamScanning) {
         int n = WiFi.scanComplete();
         if (n == WIFI_SCAN_RUNNING) return;

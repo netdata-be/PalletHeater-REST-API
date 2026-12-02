@@ -27,7 +27,7 @@
 #endif
 // this board's asset; DevKit: the old name PC_FW_ASSET_OLD (up to v1.0.0) is the fallback, see pc::firmwareAssetRank
 #define FW_ASSET (pc::firmwareAssetName(BOARD_NAME))
-static const unsigned long FW_FIRST_CHECK_MS = 2UL * 60UL * 1000UL;   // HTTPS off: first check after start-up
+static const unsigned long FW_FIRST_CHECK_MS = 2UL * 60UL * 1000UL;   // HTTPS off: first check after start-up (on: at start-up itself)
 static const unsigned long FW_BOOT_WAIT_MS = 90UL * 1000UL;           // HTTPS on: start-up check only within this time
 static const unsigned long FW_CHECK_EVERY_MS = 24UL * 3600UL * 1000UL;
 
@@ -39,7 +39,7 @@ static const char* const FW_STATE_STR[] = {"idle", "checking", "downloading", "r
 // Written by the worker task. The strings only change in FW_CHECKING, and the
 // route does not read them in that state.
 static volatile int  fwState = FW_IDLE;
-static volatile bool fwBusy = false;        // worker task running
+// fwBusy (worker task running): in constants.h, roaming (wifiInfo.h) waits for it
 static String        fwLatest, fwAssetUrl, fwAssetName, fwReleaseUrl, fwPublished, fwError;
 static volatile size_t fwAssetSize = 0, fwDone = 0, fwTotal = 0;
 static unsigned long fwCheckedAt = 0;       // millis() of the last successful check, 0 = never
@@ -551,7 +551,8 @@ void fwLoop()
         if (started) { fwBootCheckPending = false; return; }  // done (result logged by the task)
         if (millis() > FW_BOOT_WAIT_MS) {
             fwBootCheckPending = false;
-            LOGW("update", "no update check at start-up: no network or clock within %lu s (with HTTPS on there is no daily check; use the button)", FW_BOOT_WAIT_MS / 1000);
+            lastTry = millis();
+            LOGW("update", "no update check at start-up: no network or clock within %lu s (next try in an hour, or use the button)", FW_BOOT_WAIT_MS / 1000);
             return;
         }
         if (otaActive || WiFi.status() != WL_CONNECTED || !fwTimeValid()) return;
@@ -560,13 +561,13 @@ void fwLoop()
         if (!started) fwBootCheckPending = false;
         return;
     }
-    // HTTPS on: no daily check (it would take the HTTPS buffers, see constants.h); by hand only
-    if (httpsTlsOn) return;
+    // HTTPS on as well: the HTTPS task hands its buffers back while fwBusy (https.h), as for a
+    // Web Push, and reserves them again after it (retrying while the heap is fragmented)
     if (!fwAutoCheck || fwBusy || otaActive || httpsSessionActive || WiFi.status() != WL_CONNECTED || !fwTimeValid()) return;
     unsigned long now = millis();
-    unsigned long wait = fwCheckedAt ? FW_CHECK_EVERY_MS : (lastTry ? 60UL * 60UL * 1000UL : FW_FIRST_CHECK_MS);
-    unsigned long since = fwCheckedAt ? now - fwCheckedAt : (lastTry ? now - lastTry : now);
-    if (since < wait) return;
+    if (lastTry && now - lastTry < 60UL * 60UL * 1000UL) return;            // a failed check: again after an hour
+    if (fwCheckedAt && now - fwCheckedAt < FW_CHECK_EVERY_MS) return;      // daily after a successful one
+    if (!fwCheckedAt && !lastTry && now < FW_FIRST_CHECK_MS) return;       // the first one a while after start-up
     lastTry = now;
     fwStart(false);   // a failed check retries after an hour
 }

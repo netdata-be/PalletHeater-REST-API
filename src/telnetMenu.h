@@ -951,7 +951,7 @@ static void tmFwOpen(int i)
     }
     }
 }
-static void tmFwValue(int i, String& v) { if (i == 2) v = fwAutoCheck ? (httpsTlsOn ? "on (at start-up only, HTTPS is on)" : "on (daily)") : "off"; }
+static void tmFwValue(int i, String& v) { if (i == 2) v = fwAutoCheck ? "on (daily)" : "off"; }
 static const TmItem TM_FW_ITEMS[] = {
     { "Check for an update",  nullptr,   tmFwOpen, "Ask GitHub for the latest release (takes a few seconds)", TI_ACT },
     { "Install latest",       nullptr,   tmFwOpen, "Download, verify and install, then restart (asks for confirmation)", TI_ASK },
