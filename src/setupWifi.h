@@ -20,7 +20,7 @@ void wifiStaConfigFix()
     c.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     c.sta.bssid_set = 0;
     esp_err_t e = esp_wifi_set_config(WIFI_IF_STA, &c);
-    if (e == ESP_OK) LOGI("wifi", "connect: scan all channels, strongest access point (was a fast scan)");
+    if (e == ESP_OK) LOGI("wifi", "connect: scan all channels, strongest access point (was a fast scan or one access point)");
     else LOGW("wifi", "scan method not stored: %s", esp_err_to_name(e));
 }
 

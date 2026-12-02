@@ -66,14 +66,50 @@ static String ipv6Global[3];
 // support (an access point that steers its clients, UniFi "BSS Transition") is not built into
 // the ESP-IDF of Arduino-ESP32 2.0 (CONFIG_WPA_11KV_SUPPORT off). So the firmware does it: while
 // the signal is weak (below ROAM_WEAK_DBM) it scans every ROAM_SCAN_MS, and when an access point
-// with the same name is ROAM_GAIN_DB stronger it reconnects - with an all-channel scan and the
-// strongest first (wifiStaConfigFix, setupWifi.h). That costs a few seconds without network.
+// with the same name scores ROAM_GAIN_DB better it reconnects to that one. That costs a few
+// seconds without network.
+// The score is the signal minus a penalty for an access point that recently lost the network
+// (the network watchdog found the gateway silent while connected to it): ROAM_OUTAGE_DB per
+// outage in the last ROAM_OUTAGE_MS, at most ROAM_OUTAGE_MAX_DB. So a stable access point is
+// preferred, and an unstable one is still used when it is the only one or much stronger. Learned
+// at run time (RAM, per BSSID), nothing fixed. After an outage the scan runs at once. Seen
+// 02/12/2026: one access point lost the gateway every 2 - 13 min for half an hour, the other one
+// (8 - 11 dB stronger) none in the hour after the move.
 static const int      ROAM_WEAK_DBM = -70, ROAM_GAIN_DB = 8;
-static const uint32_t ROAM_SCAN_MS = 300000UL;
+static const int      ROAM_OUTAGE_DB = 4, ROAM_OUTAGE_MAX_DB = 12;
+static const uint32_t ROAM_SCAN_MS = 300000UL, ROAM_OUTAGE_MS = 2UL * 3600 * 1000;
 static uint32_t roamLastScan = 0, wifiRoams = 0;
 static bool     roamScanning = false;
+static bool     roamNow = false;               // scan at once (after an outage), not only while weak
 static volatile bool roamReconnect = false;   // the next "connection lost" is the roam itself
-static char     roamLast[96] = "";            // the last roam, for /api/wifi
+static char     roamLast[112] = "";           // the last roam, for /api/wifi
+struct ApOutages { uint8_t bssid[6]; uint32_t at[ROAM_OUTAGE_MAX_DB / ROAM_OUTAGE_DB]; };
+static ApOutages apOut[4] = {};
+static int apPenalty(const uint8_t* b)
+{
+    if (!b) return 0;
+    int p = 0;
+    for (auto& a : apOut)
+        if (memcmp(a.bssid, b, 6) == 0)
+            for (uint32_t t : a.at) if (t && millis() - t < ROAM_OUTAGE_MS) p += ROAM_OUTAGE_DB;
+    return p > ROAM_OUTAGE_MAX_DB ? ROAM_OUTAGE_MAX_DB : p;
+}
+// From the network watchdog: the gateway went silent while on this access point
+static void apNoteOutage(const uint8_t* b)
+{
+    if (!b) return;
+    ApOutages* e = nullptr;
+    for (auto& a : apOut) if (memcmp(a.bssid, b, 6) == 0) e = &a;
+    if (!e) {   // a new one: replace the one with the oldest last outage
+        e = &apOut[0];
+        for (auto& a : apOut) if (a.at[0] == 0 || (e->at[0] && (int32_t)(a.at[0] - e->at[0]) < 0)) e = &a;
+        memset(e, 0, sizeof(*e)); memcpy(e->bssid, b, 6);
+    }
+    const size_t n = sizeof(e->at) / sizeof(e->at[0]);   // at[0] = newest
+    memmove(&e->at[1], &e->at[0], (n - 1) * sizeof(e->at[0]));
+    e->at[0] = millis() | 1;
+    roamNow = true;
+}
 static void netRoamLoop()
 {
     if (!wifiConnected || netWifiBusy() || otaActive || WiFi.status() != WL_CONNECTED) { roamScanning = false; return; }
@@ -84,28 +120,35 @@ static void netRoamLoop()
         if (n < 0) return;
         String ssid = WiFi.SSID();
         const uint8_t* cur = WiFi.BSSID();
-        int curRssi = WiFi.RSSI(), best = -1;
+        int curRssi = WiFi.RSSI(), best = -1, bestScore = 0;
         for (int i = 0; i < n; i++) {
             if (WiFi.SSID(i) != ssid) continue;
             if (cur && memcmp(WiFi.BSSID(i), cur, 6) == 0) { curRssi = WiFi.RSSI(i); continue; }   // measured in the same scan
-            if (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best)) best = i;
+            int sc = WiFi.RSSI(i) - apPenalty(WiFi.BSSID(i));
+            if (best < 0 || sc > bestScore) { best = i; bestScore = sc; }
         }
         if (best < 0) { LOGD("wifi", "roaming: no other access point for '%s'", ssid.c_str()); return; }
-        if (WiFi.RSSI(best) < curRssi + ROAM_GAIN_DB) {
-            LOGD("wifi", "roaming: staying on %s (%d dBm), best other %s %d dBm", WiFi.BSSIDstr().c_str(), curRssi, WiFi.BSSIDstr(best).c_str(), WiFi.RSSI(best));
+        int curPen = apPenalty(cur), bestPen = apPenalty(WiFi.BSSID(best));
+        if (bestScore < curRssi - curPen + ROAM_GAIN_DB) {
+            LOGD("wifi", "roaming: staying on %s (%d dBm, penalty %d dB), best other %s %d dBm (penalty %d dB)", WiFi.BSSIDstr().c_str(),
+                 curRssi, curPen, WiFi.BSSIDstr(best).c_str(), WiFi.RSSI(best), bestPen);
             return;
         }
-        snprintf(roamLast, sizeof(roamLast), "%s (%d dBm, ch %d) -> %s (%d dBm, ch %d)", WiFi.BSSIDstr().c_str(), curRssi, WiFi.channel(),
-                 WiFi.BSSIDstr(best).c_str(), WiFi.RSSI(best), WiFi.channel(best));
-        LOGI("wifi", "roaming: %s - reconnecting to the strongest access point", roamLast);
+        snprintf(roamLast, sizeof(roamLast), "%s (%d dBm, ch %d%s) -> %s (%d dBm, ch %d)", WiFi.BSSIDstr().c_str(), curRssi, WiFi.channel(),
+                 curPen ? ", lost the network recently" : "", WiFi.BSSIDstr(best).c_str(), WiFi.RSSI(best), WiFi.channel(best));
+        LOGI("wifi", "roaming: %s - reconnecting to the better access point", roamLast);
         wifiRoams++;
         roamReconnect = true;
-        wifiStaConfigFix();
-        WiFi.reconnect();   // all channels, strongest first
+        // to this access point (bssid_set): the driver itself would take the strongest. The network
+        // watchdog lifts that again (wifiStaConfigFix) when the connection does not come back.
+        String pass = WiFi.psk();
+        uint8_t b[6]; memcpy(b, WiFi.BSSID(best), 6);
+        WiFi.begin(ssid.c_str(), pass.c_str(), WiFi.channel(best), b);
         return;
     }
-    if (millis() - roamLastScan < ROAM_SCAN_MS && roamLastScan) return;
-    if (WiFi.RSSI() > ROAM_WEAK_DBM || bleOwnsRadio() || WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;
+    if (!roamNow && millis() - roamLastScan < ROAM_SCAN_MS && roamLastScan) return;
+    if ((!roamNow && WiFi.RSSI() > ROAM_WEAK_DBM) || bleOwnsRadio() || WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;
+    roamNow = false;
     roamLastScan = millis() | 1;
     WiFi.scanDelete();
     if (WiFi.scanNetworks(true, false) == WIFI_SCAN_RUNNING) roamScanning = true;
@@ -312,13 +355,17 @@ static void netWatchdogLoop()
             netwdStep++; netwdRepairs++;
             uint32_t down = (millis() - netwdFirstMissAt) / 1000;
             if (netwdStep == 1) {
-                LOGW("wifi", "network watchdog: %s for %lu s - reconnecting (%s, RSSI %d dBm)", what, down, h, (int)WiFi.RSSI());
+                LOGW("wifi", "network watchdog: %s for %lu s - reconnecting (%s, access point %s ch %d, RSSI %d dBm)", what, down, h,
+                     WiFi.BSSIDstr().c_str(), (int)WiFi.channel(), (int)WiFi.RSSI());
+                if (wifiUp) apNoteOutage(WiFi.BSSID());   // roaming prefers a more stable access point
+                wifiStaConfigFix();   // any access point again (a roam picks a fixed one)
                 WiFi.disconnect(false, false);   // keep the stored network
                 delay(100);
                 WiFi.reconnect();
                 netwdNextAt = NETWD_DRIVER_MS;
             } else {
                 LOGW("wifi", "network watchdog: %s for %lu s - restarting the WiFi driver (repair %u; %s)", what, down, netwdStep, h);
+                wifiStaConfigFix();   // any access point again (a roam may have fixed one)
                 esp_wifi_disconnect();
                 esp_wifi_stop();
                 delay(200);
