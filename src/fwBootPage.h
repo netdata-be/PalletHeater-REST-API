@@ -38,10 +38,10 @@ const q=new URLSearchParams(location.search),to=q.get("to")||"";
 const nl=(q.get("lang")||navigator.language||"").startsWith("nl");
 const T=nl?{h:"Firmware-update"+(to?" naar "+to:""),s:"De kachel werkt gewoon verder. Laat deze pagina open; ze gaat aan het eind zelf terug naar de app.",
 st:["Controller herstart – na de herstart wordt de firmware gedownload en geïnstalleerd","Herstart","Firmware downloaden","Installeren en herstarten","Klaar – terug naar de app"],
-con:"verbinden met GitHub…",fail:"Update mislukt: ",back:"Terug naar de app",slow:"Nog geen antwoord van de controller. Wacht nog even of ga terug naar de app."}
+con:"verbinden met GitHub…",fail:"Update mislukt: ",back:"Terug naar de app",slow:"Nog geen antwoord van de controller. Wacht nog even of ga terug naar de app.",hs:"Via HTTPS is de voortgang niet te zien: tijdens de download draait op de controller alleen gewoon HTTP. De pagina gaat verder zodra de controller terug is.",hl:"Volg de voortgang via http://"}
 :{h:"Firmware update"+(to?" to "+to:""),s:"The stove carries on as usual. Keep this page open; it returns to the app by itself at the end.",
 st:["Controller restarts – after the restart the firmware is downloaded and installed","Restarted","Downloading firmware","Installing and restarting","Done – back to the app"],
-con:"connecting to GitHub…",fail:"Update failed: ",back:"Back to the app",slow:"No answer from the controller yet. Wait a little longer or go back to the app."};
+con:"connecting to GitHub…",fail:"Update failed: ",back:"Back to the app",slow:"No answer from the controller yet. Wait a little longer or go back to the app.",hs:"Over HTTPS the progress cannot be shown: during the download the controller only runs plain HTTP. The page carries on once the controller is back.",hl:"Follow the progress over http://"};
 document.getElementById("h").textContent=T.h;document.getElementById("s").textContent=T.s;
 const L=document.getElementById("l"),li=T.st.map(t=>{const e=document.createElement("li"),r=document.createElement("div"),s=document.createElement("span");
 r.append(document.createElement("i"),s);s.textContent=t;e.append(r);L.append(e);return e});
@@ -51,13 +51,18 @@ let key="";try{key=localStorage.getItem("apiKey")||""}catch(e){}
 let step=-1,seenBoot=false,away=false,over=false;const t0=Date.now();
 function set(n,p){step=Math.max(step,n);li.forEach((e,i)=>e.className=i<step||(step==4&&i==4)?"d":i==step?"a":"");
  if(p&&p.total){bar.hidden=false;const pc=Math.round(p.done/p.total*100);bar.firstChild.style.width=pc+"%";pm.textContent=pc+" % – "+Math.round(p.done/1024)+" / "+Math.round(p.total/1024)+" KB"}
- else if(step==2&&!p)pm.textContent=T.con;if(step>2){bar.firstChild.style.width="100%";pm.textContent=""}}
+ else if(step==2&&!p&&!hsShown)pm.textContent=T.con;if(step>2){bar.firstChild.style.width="100%";pm.textContent=""}}
 function fail(m){over=true;li.forEach((e,i)=>{if(i==Math.max(step,0))e.className="x"});document.getElementById("e").textContent=T.fail+(m||"?");backLink()}
 function backLink(){const k=document.getElementById("k");k.textContent="";const a=document.createElement("a");a.href="/";a.textContent=T.back;k.append(a)}
 async function get(){const c=new AbortController(),t=setTimeout(()=>c.abort(),4000);
  try{const r=await fetch("/api/firmware",{cache:"no-store",headers:key?{"X-API-Key":key}:{},signal:c.signal});return await r.json()}finally{clearTimeout(t)}}
+// over HTTPS: the download after the restart serves plain HTTP only (no TLS next to it), which
+// an https page may not fetch (mixed content): say so, with a link to the same page over http
+const https=location.protocol=="https:";let hsShown=false;
+function hsNote(){if(hsShown)return;hsShown=true;pm.textContent=T.hs;const k=document.getElementById("k");k.textContent="";
+ const a=document.createElement("a");a.href="http://"+location.hostname+"/update"+location.search;a.textContent=T.hl;k.append(a)}
 async function tick(){let f=null;try{f=await get()}catch(e){}
- if(!f){away=true;set(seenBoot?3:0)}
+ if(!f){away=true;if(https&&!seenBoot){set(2);hsNote()}else set(seenBoot?3:0)}
  else if(f.bootInstall){seenBoot=true;const p=f.phase;
   if(p=="failed")return fail(f.lastError);if(p=="installing"||p=="restarting")set(3);else set(2,p=="downloading"?f.progress:null)}
  else if(f.state=="checking"||f.state=="restarting"){set(0)}
