@@ -709,6 +709,10 @@ button.mini{padding:1px 8px;font-size:11px;font-weight:550;border-radius:7px;mar
   <section class="card" id="wifiCard">
     <h2><span><span data-i="wifiTitle"></span><span data-help="wifi"></span></span><span class="keybtns"><button id="wifiNetBtn" data-i="wifiOther"></button><button id="wifiEditBtn" data-i="wifiIpBtn"></button></span></h2>
     <dl id="wifiList"></dl>
+    <div class="row x" id="wifiRoamRow" hidden>
+      <span class="lbl"><span data-i="wifiRoam"></span><span class="hint" data-i="wifiRoamHint"></span></span>
+      <label class="switch"><input type="checkbox" id="wifiRoam"><span></span></label>
+    </div>
     <p class="muted" id="wifiNote" style="font-size:12px;margin:8px 0 0" hidden></p>
     <form id="wifiNetForm" class="mqform" hidden autocomplete="off">
       <div class="tsub" style="grid-column:1/-1;margin:0" data-i="wifiChange"></div>
@@ -927,7 +931,7 @@ const I18N = {
     fwWrongImg:"Wrong image for this {0} ({1}): other chip or a factory image",
     fwConfirm:"Install {0} ({1} MB)? The controller restarts afterwards; the stove keeps running.", fwProgress:"Uploading… {0}% · {1} KB/s",
     themeTitle:"Theme: {0} (click to change)", theme_auto:"automatic (follows the device)", theme_light:"light", theme_dark:"dark",
-    apiKeyLbl:"API key", lastStart:"Last start", ctrlStarts:"Controller starts", ctrlStartsVal:"{0} ({1} after a crash)", wifiDrops:"Connection drops", wifiDropsVal:"{0} · last {1} ago: {2}",
+    apiKeyLbl:"API key", lastStart:"Last start", ctrlStarts:"Controller starts", ctrlStartsVal:"{0} ({1} after a crash)", wifiDrops:"Connection drops", wifiRoam:"Roaming", wifiRoamHint:"move to a stronger access point of the same network (scans every 5 min while the signal is weak); off when the WiFi system locks the controller to one access point", wifiDropsVal:"{0} · last {1} ago: {2}",
     logLevels:"Log levels per module", logLevelSaved:"Log level {0} = {1}",
     ghLastUnfinished:"The previous install did not finish; last step: {0}.", ghTrial:"This firmware is on trial: confirmed in {0} s if it keeps running with WiFi; a restart before that goes back to the previous firmware.", ghRolledBack:"The update to {0} did not start properly and was rolled back to this firmware.", ghLastFailed:"The previous install failed: {0}.",
     updBadge:"Update", updBadgeTitle:"New firmware {0} available – show it under Device", helpFor:"Explanation",
@@ -1136,7 +1140,7 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     fwWrongImg:"Verkeerde image voor deze {0} ({1}): andere chip of een factory-image",
     fwConfirm:"{0} ({1} MB) installeren? De controller herstart daarna; de kachel blijft gewoon werken.", fwProgress:"Uploaden… {0}% · {1} KB/s",
     themeTitle:"Thema: {0} (klik om te wijzigen)", theme_auto:"automatisch (volgt het toestel)", theme_light:"licht", theme_dark:"donker",
-    apiKeyLbl:"API-key", lastStart:"Laatste start", ctrlStarts:"Starts controller", ctrlStartsVal:"{0} ({1} na een crash)", wifiDrops:"Verbrekingen", wifiDropsVal:"{0} · laatste {1} geleden: {2}",
+    apiKeyLbl:"API-key", lastStart:"Laatste start", ctrlStarts:"Starts controller", ctrlStartsVal:"{0} ({1} na een crash)", wifiDrops:"Verbrekingen", wifiRoam:"Roaming", wifiRoamHint:"overschakelen naar een sterker access point van hetzelfde netwerk (scant elke 5 min bij een zwak signaal); uit als het WiFi-systeem de controller op één access point vastzet", wifiDropsVal:"{0} · laatste {1} geleden: {2}",
     logLevels:"Logniveaus per module", logLevelSaved:"Logniveau {0} = {1}",
     ghTrial:"Deze firmware staat op proef: bevestigd over {0} s als ze met wifi blijft draaien; een herstart voordien gaat terug naar de vorige firmware.", ghRolledBack:"De update naar {0} startte niet goed en is teruggedraaid naar deze firmware.",
     ghLastUnfinished:"De vorige installatie is niet afgerond; laatste stap: {0}.", ghLastFailed:"De vorige installatie is mislukt: {0}.",
@@ -2972,6 +2976,8 @@ function renderWifi() {
     [t("wifiChannel"), w.channel + (w.bssid ? " · " + w.bssid : ""), true],
     ...(w.disconnects !== undefined ? [[t("wifiDrops"), w.lastDisconnect ? t("wifiDropsVal", w.disconnects, fmtDur(w.lastDisconnect.secondsAgo), w.lastDisconnect.reason) : String(w.disconnects), true]] : []),
   ]);
+  $("wifiRoamRow").hidden = w.roaming === undefined;   // older firmware
+  $("wifiRoam").checked = !!w.roaming;
   const note = $("wifiNote"), msgs = [];
   if (w.restartRequired) msgs.push(t("wifiRestartReq"));
   if (w.confirmSecondsLeft !== undefined) msgs.push(t("wifiConfirmed"));
@@ -2988,6 +2994,10 @@ function fillWifiForm() {
 }
 function showWfStatic() { document.querySelectorAll("#wifiForm .wfs").forEach(e => e.hidden = $("wfMode").value !== "static"); }
 $("wfMode").onchange = showWfStatic;
+$("wifiRoam").onchange = async e => {
+  try { await write(t("save2"), "POST", "/api/wifi", { roaming: e.target.checked }); loadWifi(); }
+  catch (_) { e.target.checked = !e.target.checked; }
+};
 async function loadWifi() { try { wifiInfo = (await api("GET", "/api/wifi")).data; } catch (_) { wifiInfo = null; } renderWifi(); }
 $("wifiEditBtn").onclick = () => { const f = $("wifiForm"); f.hidden = !f.hidden; $("wifiNetForm").hidden = true; if (!f.hidden) fillWifiForm(); };
 // change the WiFi network: scan, pick, password, switch (with automatic fall back)

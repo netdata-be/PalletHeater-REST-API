@@ -873,10 +873,12 @@ static void tmNetworkOpen(int i)
     case 1: tmInputStart(("Hostname [" + netGet("hostname", "openpelletbridge") + "]").c_str(), tmHostnameDone, 32,
                          "Letters, digits and '-'; the name in <hostname>.local"); break;
     case 2: tmMenu(&TM_IP); break;
+    case 3: roamSet(!roamEnabled, "telnet"); tmMsgSet(true, roamEnabled ? "Roaming on." : "Roaming off: stays on the access point the network gives."); break;
     }
 }
 static void tmNetworkValue(int i, String& v)
 {
+    if (i == 3) v = roamEnabled ? "on" : "off";
     if (i == 0) v = WiFi.status() == WL_CONNECTED ? WiFi.SSID() + ", " + String((int)WiFi.RSSI()) + " dBm" : String("not connected");
     if (i == 1) v = netGet("hostname", "openpelletbridge");
     if (i == 2) v = netGet("netcfg", "dhcp").startsWith("static,") ? "static" : "DHCP";
@@ -885,8 +887,9 @@ static const TmItem TM_NETWORK_ITEMS[] = {
     { "WiFi and IP status", tmNetworkValue, tmNetworkOpen, "Signal, IPv4 and IPv6 addresses, drops, network watchdog", TI_VIEW },
     { "Hostname",           tmNetworkValue, tmNetworkOpen, "Saved in the controller, used after a restart", TI_EDIT },
     { "IP settings",        tmNetworkValue, tmNetworkOpen, "DHCP or static IP, used after a restart", TI_MENU },
+    { "Roaming",            tmNetworkValue, tmNetworkOpen, "Move to a stronger access point; off when the WiFi system locks the controller to one", TI_TOGGLE },
 };
-static const TmMenu TM_NETWORK = { "Network", TM_NETWORK_ITEMS, 3, nullptr, 0 };
+static const TmMenu TM_NETWORK = { "Network", TM_NETWORK_ITEMS, 4, nullptr, 0 };
 
 // ─────────────────────────────────────────────────────────────────────
 // Device: firmware update, services, system, log levels, restart

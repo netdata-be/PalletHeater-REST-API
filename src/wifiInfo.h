@@ -79,6 +79,18 @@ static const int      ROAM_WEAK_DBM = -70, ROAM_GAIN_DB = 8;
 static const int      ROAM_OUTAGE_DB = 4, ROAM_OUTAGE_MAX_DB = 12;
 static const uint32_t ROAM_SCAN_MS = 300000UL, ROAM_OUTAGE_MS = 2UL * 3600 * 1000;
 static uint32_t roamLastScan = 0, wifiRoams = 0;
+// Roaming on / off (NVS "net"/"roam", default on; POST /api/wifi?roaming=, telnet Network menu).
+// Off: no scans, no moves - for a controller locked to one access point in the WiFi system
+// (UniFi: lock to AP), where every scan only costs 1 - 3 s without network (the radio leaves
+// its channel) and a move would be refused.
+static bool roamEnabled = true;
+static void roamSet(bool on, const char* who)
+{
+    roamEnabled = on;
+    Preferences p; p.begin("net", false); p.putBool("roam", on); p.end();
+    if (!on) wifiStaConfigFix();   // not tied to the access point of an earlier roam any more
+    LOGI("wifi", "roaming %s (%s)", on ? "on: moves to a better access point" : "off: stays on the access point the network gives", who);
+}
 static bool     roamScanning = false;
 static bool     roamNow = false;               // scan at once (after an outage), not only while weak
 static volatile bool roamReconnect = false;   // the next "connection lost" is the roam itself
@@ -117,7 +129,7 @@ static void apNoteOutage(const uint8_t* b)
 // another access point with the same name is ROAM_GAIN_DB stronger, straight to that one.
 void netBootPickAp()
 {
-    if (!wifiConnected || WiFi.status() != WL_CONNECTED) return;
+    if (!roamEnabled || !wifiConnected || WiFi.status() != WL_CONNECTED) return;
     int n = WiFi.scanNetworks(false, false);
     if (n <= 0) { WiFi.scanDelete(); return; }
     String ssid = WiFi.SSID();
@@ -159,7 +171,7 @@ static void netRoamLoop()
 {
     // not while a download or a push runs: the reconnect would cut it off (02/12/2026: the GitHub
     // check at start-up failed with IncompleteInput, a roam 5 s after it began)
-    if (!wifiConnected || netWifiBusy() || otaActive || fwBusy || pushBusy || WiFi.status() != WL_CONNECTED) { roamScanning = false; return; }
+    if (!roamEnabled || !wifiConnected || netWifiBusy() || otaActive || fwBusy || pushBusy || WiFi.status() != WL_CONNECTED) { roamScanning = false; roamNow = false; return; }
     if (roamScanning) {
         int n = WiFi.scanComplete();
         if (n == WIFI_SCAN_RUNNING) return;
@@ -203,6 +215,7 @@ static void netRoamLoop()
 
 static void netEventsSetup()
 {
+    { Preferences p; p.begin("net", true); roamEnabled = p.getBool("roam", true); p.end(); }
 
     WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
         char a[48];
@@ -470,13 +483,17 @@ void netLoop()
 
 void handleRouteWifi()
 {
-    StaticJsonDocument<1280> json;   // + roams, lastRoam, country
+    StaticJsonDocument<1408> json;   // + roams, lastRoam, roaming, country
     int code = 200;
     bool restart = false;
     if (wm.server->method() == HTTP_POST) {
         auto arg = [](const char* k) { String v = wm.server->arg(k); v.trim(); return v; };
         String err, hostname = netGet("hostname", "openpelletbridge"), netcfg = netGet("netcfg", "dhcp");
         bool pend = false;
+        int roam = -1;
+        if (wm.server->hasArg("roaming") && (roam = pc::parseOnOff(arg("roaming").c_str())) < 0) err = "roaming must be true / false";
+        // roaming alone: applied at once, nothing else stored, no restart needed
+        bool onlyRoam = roam >= 0 && !wm.server->hasArg("hostname") && !wm.server->hasArg("mode") && !wm.server->hasArg("ssid");
         if (wm.server->hasArg("hostname")) {
             String h = arg("hostname");
             if (!pc::validHostname(h.c_str())) err = "hostname: 1 - 32 letters, digits or '-', not starting or ending with '-'";
@@ -519,7 +536,11 @@ void handleRouteWifi()
             } else err = "mode must be dhcp or static";
         }
         if (err.length()) { json["result"] = "failed - " + err; code = 400; }
-        else {
+        else if (onlyRoam) {
+            roamSet(roam == 1, clientIp().c_str());
+            json["result"] = "success";
+        } else {
+            if (roam >= 0) roamSet(roam == 1, clientIp().c_str());
             Preferences p; p.begin("net", false);
             p.putString("hostname", hostname);
             p.putString("netcfg", netcfg);
@@ -571,6 +592,7 @@ void handleRouteWifi()
     if (netSwitchMsg.length()) json["lastChange"] = netSwitchMsg;
     json["watchdogRepairs"] = netwdRepairs;   // network watchdog: reconnects + driver restarts
     json["disconnects"] = (uint32_t)wifiDisconnects;   // drops of a working connection since the start
+    json["roaming"] = roamEnabled;                     // roaming on / off (setting)
     json["roams"] = wifiRoams;                         // moves to a stronger access point (netRoamLoop)
     if (roamLast[0]) json["lastRoam"] = roamLast; else json["lastRoam"] = nullptr;
     { char cc[4] = ""; if (esp_wifi_get_country_code(cc) == ESP_OK) json["country"] = cc; }

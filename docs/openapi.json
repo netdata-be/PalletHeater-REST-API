@@ -4652,6 +4652,18 @@
               "type": "string"
             },
             "description": "WiFi password: empty (open network) or 8 - 63 characters"
+          },
+          {
+            "name": "roaming",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "Roaming to a stronger access point on / off; applied at once, no restart"
           }
         ],
         "responses": {

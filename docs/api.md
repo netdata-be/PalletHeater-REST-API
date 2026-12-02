@@ -796,6 +796,8 @@ curl http://openpelletbridge.local/api/loxone/find
 
 WiFi status, the WiFi network and the IP settings. Hostname and IP settings are stored in NVS (shared with the telnet menu) and take effect after a restart; a network change is done right away. Without any working network, hold the reset button 5 s for the WiFiManager portal.
 
+**Roaming** (`roaming`, default on, applied at once): while the signal is -70 dBm or weaker the controller scans every 5 min and moves to an access point of the same network that is 8 dB stronger (an access point that recently lost the gateway counts weaker); right after the start it checks once. A scan takes the radio off its channel for 1 – 3 s. Switch it off when the WiFi system locks the controller to one access point (UniFi: lock to AP). `roams` and `lastRoam` show the moves.
+
 ```bash
 curl http://openpelletbridge.local/api/wifi
 # {"connected":true,"ssid":"Home","bssid":"…","channel":6,"rssi":-61,"quality":78,"ip":"192.168.50.222","netmask":"255.255.255.0",
@@ -803,6 +805,7 @@ curl http://openpelletbridge.local/api/wifi
 #  "saved":{"hostname":"openpelletbridge","mode":"dhcp"},"restartRequired":false}
 
 curl -X POST "http://openpelletbridge.local/api/wifi?mode=static&ip=192.168.50.30&netmask=255.255.255.0&gateway=192.168.50.1&dns=192.168.50.1&restart=true"
+curl -X POST "http://openpelletbridge.local/api/wifi?roaming=false"   # roaming off (at once, no restart)
 ```
 
 | Parameter (POST) | Values |
@@ -810,6 +813,7 @@ curl -X POST "http://openpelletbridge.local/api/wifi?mode=static&ip=192.168.50.3
 | `hostname` | 1 – 32 letters, digits or `-` |
 | `mode` | `dhcp` or `static` (then `ip`, `netmask`, `gateway`, optional `dns`; checked: valid netmask, gateway in the same subnet) |
 | `restart` | `true` to restart right away |
+| `roaming` | `true` / `false`: roaming to a stronger access point (see above); applied at once, no restart |
 | `ssid`, `password` | Switch to another WiFi network now (password empty for an open network, else 8 – 63 characters). Uses DHCP on the new network. Handled on its own: other parameters in the same request are ignored |
 
 `GET /api/wifi/scan` lists the networks in range: `{"scanning":true}` while the scan runs (a few seconds, poll again), then `{"scanning":false,"networks":[{"ssid":"Home","rssi":-61,"quality":78,"channel":6,"secure":true}]}`, strongest first per network. `?refresh=true` starts a new scan.
