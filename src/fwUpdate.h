@@ -190,88 +190,119 @@ static String fwDoInstall()
     LOGI("update", "memory for the download: %s", fwHeapText().c_str());
     fwProgress(String("install ") + BUILD_VERSION + " -> " + fwLatest + ": connecting to GitHub");
     LOGD("update", "download %s", fwAssetUrl.c_str());
-    WiFiClientSecure client;
-    HTTPClient http;
-    fwBeginHttps(http, client, fwAssetUrl);
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);   // github.com -> release-assets.githubusercontent.com
-    unsigned long t0 = millis();
-    int code = http.GET();
-    LOGD("update", "download answered %d after %lu ms (redirect to the asset host included)", code, millis() - t0);
-    if (code != 200) {
-        String e = code < 0 ? String("download failed: ") + http.errorToString(code) : String("download answered HTTP ") + code;
-        http.end();
-        return e;
-    }
-    int len = http.getSize();
-    if (len <= 0) { http.end(); return "download has no size"; }
-    if (fwAssetSize && (size_t)len != fwAssetSize) { http.end(); return String("download size ") + len + " differs from the release (" + (unsigned)fwAssetSize + " bytes)"; }
-    LOGI("update", "downloading %d KB into the free OTA partition (%u KB)", len / 1024, (unsigned)(ESP.getFreeSketchSpace() / 1024));
-    fwProgress(String("install ") + BUILD_VERSION + " -> " + fwLatest + ": downloading 0%");
-    fwTotal = len; fwDone = 0;
-    fwBootPhase = FWB_DOWNLOADING;
-    int lastPct = 0;
-    otaConfirmBeforeUpdate();   // a firmware on trial is confirmed first (otaVerify.h)
-    if (!Update.begin(len, U_FLASH)) {
-        String e = String("begin failed: ") + Update.errorString();
-        http.end();
-        return e;
-    }
-    updateFeedback(UPD_START, "GitHub");
-    WiFiClient* s = http.getStreamPtr();
+    // A stall or a closed connection does not end the install: up to FW_DL_TRIES connections, each
+    // after the first one asks for the rest (HTTP Range) and the image continues where it stopped
+    // (02/12/2026: stalled at 8 % on a weak access point, the rest of the network was fine)
+    static const int FW_DL_TRIES = 6;
     uint8_t buf[2048];   // on the stack of the update task (12 KB), not 2 KB of RAM all the time
-    unsigned long lastData = millis(), dl0 = millis(), lastLine = millis(), lastSample = 0;
+    unsigned long t0 = millis(), dl0 = millis(), lastLine = millis(), lastSample = 0;
     // memory during the download: lowest per log line and over the whole download, sampled every
     // 250 ms (getMaxAllocHeap walks the heap); a line every 5 s shows where it goes
     uint32_t minFree = UINT32_MAX, minBlock = UINT32_MAX, allMinFree = UINT32_MAX, allMinBlock = UINT32_MAX;
     size_t lineDone = 0;
+    int lastPct = 0;
+    bool begun = false;
     String err;
-    while (fwDone < fwTotal) {
-        esp_task_wdt_reset();   // runs in setup() (fwBootInstall); no effect in a task that is not watched
-        unsigned long now = millis();
-        if (now - lastSample >= 250) {
-            lastSample = now;
-            uint32_t f = ESP.getFreeHeap(), b = ESP.getMaxAllocHeap();
-            if (f < minFree) minFree = f;
-            if (b < minBlock) minBlock = b;
-            if (f < allMinFree) allMinFree = f;
-            if (b < allMinBlock) allMinBlock = b;
+    fwDone = 0; fwTotal = 0;
+    for (int attempt = 1; attempt <= FW_DL_TRIES; attempt++) {
+        err = "";
+        if (attempt > 1) {
+            LOGW("update", "download: connecting again (%d of %d), going on from %u KB (%d dBm)", attempt, FW_DL_TRIES,
+                 (unsigned)(fwDone / 1024), (int)WiFi.RSSI());
+            for (int w = 0; w < 30 && WiFi.status() != WL_CONNECTED; w++) { esp_task_wdt_reset(); delay(500); }   // WiFi back first
+            esp_task_wdt_reset();
+            delay(2000);
         }
-        if (now - lastLine >= 5000) {
-            LOGI("update", "%u%% (%u / %u KB, %lu KB/s) | %s | lowest in the last %lu s: %u KB free, block %u KB",
-                 (unsigned)(fwDone * 100 / fwTotal), (unsigned)(fwDone / 1024), (unsigned)(fwTotal / 1024),
-                 (unsigned long)((fwDone - lineDone) / 1024 * 1000 / (now - lastLine)), fwHeapText().c_str(),
-                 (now - lastLine) / 1000, (unsigned)(minFree / 1024), (unsigned)(minBlock / 1024));
-            lastLine = now; lineDone = fwDone; minFree = minBlock = UINT32_MAX;
+        WiFiClientSecure client;
+        HTTPClient http;
+        fwBeginHttps(http, client, fwAssetUrl);
+        http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);   // github.com -> release-assets.githubusercontent.com
+        if (fwDone) http.addHeader("Range", String("bytes=") + (unsigned)fwDone + "-");   // sent again after the redirect
+        unsigned long c0 = millis();
+        int code = http.GET();
+        LOGD("update", "download answered %d after %lu ms (redirect to the asset host included)", code, millis() - c0);
+        if (code != (fwDone ? 206 : 200)) {
+            err = code < 0 ? String("download failed: ") + http.errorToString(code) : String("download answered HTTP ") + code;
+            http.end();
+            if (code < 0 && begun) continue;   // no connection: again
+            break;                             // an answer that cannot be used
         }
-        size_t avail = s->available();
-        if (avail) {
-            int n = s->readBytes(buf, avail < sizeof(buf) ? avail : sizeof(buf));
-            if (n <= 0) continue;
-            if (Update.write(buf, n) != (size_t)n) { err = String("write failed: ") + Update.errorString(); break; }
-            fwDone += n;
-            updateProgress(fwDone, fwTotal);
-            if (!fwUpdateChipOk(fwDone, &err)) break;   // wrong chip (fwImage.h)
-            lastData = millis();
-            int pct = (int)(fwDone * 100 / fwTotal);
-            if (pct / 10 > lastPct / 10) {
-                lastPct = pct;
-                fwProgress(String("install ") + BUILD_VERSION + " -> " + fwLatest + ": downloading " + pct + "%");
+        int len = http.getSize();
+        if (!begun) {
+            if (len <= 0) { http.end(); return "download has no size"; }
+            if (fwAssetSize && (size_t)len != fwAssetSize) { http.end(); return String("download size ") + len + " differs from the release (" + (unsigned)fwAssetSize + " bytes)"; }
+            LOGI("update", "downloading %d KB into the free OTA partition (%u KB)", len / 1024, (unsigned)(ESP.getFreeSketchSpace() / 1024));
+            fwProgress(String("install ") + BUILD_VERSION + " -> " + fwLatest + ": downloading 0%");
+            fwTotal = len; fwDone = 0;
+            fwBootPhase = FWB_DOWNLOADING;
+            otaConfirmBeforeUpdate();   // a firmware on trial is confirmed first (otaVerify.h)
+            if (!Update.begin(len, U_FLASH)) {
+                String e = String("begin failed: ") + Update.errorString();
+                http.end();
+                return e;
             }
-        } else if (!http.connected() && !s->available()) {
-            err = "connection closed during download"; break;
-        } else if (millis() - lastData > 20000) {
-            err = "download stalled (no data for 20 s)"; break;
-        } else {
-            delay(2);
+            updateFeedback(UPD_START, "GitHub");
+            begun = true;
+        } else if (len > 0 && (size_t)len != fwTotal - fwDone) {
+            http.end();
+            err = String("the rest of the download has ") + len + " bytes, expected " + (unsigned)(fwTotal - fwDone);
+            break;
         }
+        WiFiClient* s = http.getStreamPtr();
+        unsigned long lastData = millis();
+        while (fwDone < fwTotal) {
+            esp_task_wdt_reset();   // runs in setup() (fwBootInstall); no effect in a task that is not watched
+            unsigned long now = millis();
+            if (now - lastSample >= 250) {
+                lastSample = now;
+                uint32_t f = ESP.getFreeHeap(), b = ESP.getMaxAllocHeap();
+                if (f < minFree) minFree = f;
+                if (b < minBlock) minBlock = b;
+                if (f < allMinFree) allMinFree = f;
+                if (b < allMinBlock) allMinBlock = b;
+            }
+            if (now - lastLine >= 5000) {
+                LOGI("update", "%u%% (%u / %u KB, %lu KB/s) | %s | lowest in the last %lu s: %u KB free, block %u KB",
+                     (unsigned)(fwDone * 100 / fwTotal), (unsigned)(fwDone / 1024), (unsigned)(fwTotal / 1024),
+                     (unsigned long)((fwDone - lineDone) / 1024 * 1000 / (now - lastLine)), fwHeapText().c_str(),
+                     (now - lastLine) / 1000, (unsigned)(minFree / 1024), (unsigned)(minBlock / 1024));
+                lastLine = now; lineDone = fwDone; minFree = minBlock = UINT32_MAX;
+            }
+            size_t avail = s->available();
+            if (avail) {
+                int n = s->readBytes(buf, avail < sizeof(buf) ? avail : sizeof(buf));
+                if (n <= 0) continue;
+                if (Update.write(buf, n) != (size_t)n) { err = String("write failed: ") + Update.errorString(); break; }
+                fwDone += n;
+                updateProgress(fwDone, fwTotal);
+                if (!fwUpdateChipOk(fwDone, &err)) break;   // wrong chip (fwImage.h)
+                lastData = millis();
+                int pct = (int)(fwDone * 100 / fwTotal);
+                if (pct / 10 > lastPct / 10) {
+                    lastPct = pct;
+                    fwProgress(String("install ") + BUILD_VERSION + " -> " + fwLatest + ": downloading " + pct + "%");
+                }
+            } else if (!http.connected() && !s->available()) {
+                err = "connection closed during download"; break;
+            } else if (millis() - lastData > 20000) {
+                err = "download stalled (no data for 20 s)"; break;
+            } else {
+                delay(2);
+            }
+        }
+        http.end();
+        if (err.startsWith("connection closed") || err.startsWith("download stalled")) {
+            if (attempt < FW_DL_TRIES) LOGW("update", "%s at %u%% (%u KB)", err.c_str(), (unsigned)(fwDone * 100 / fwTotal), (unsigned)(fwDone / 1024));
+            continue;
+        }
+        break;   // done, or not a network problem (write failed, wrong chip)
     }
-    http.end();
     if (err.length()) {
         char b[200];
         snprintf(b, sizeof(b), " at %u%% (%u KB); now %s, lowest during the download %u KB free, block %u KB",
-                 (unsigned)(fwDone * 100 / fwTotal), (unsigned)(fwDone / 1024), fwHeapText().c_str(),
+                 fwTotal ? (unsigned)(fwDone * 100 / fwTotal) : 0u, (unsigned)(fwDone / 1024), fwHeapText().c_str(),
                  (unsigned)(allMinFree / 1024), (unsigned)(allMinBlock / 1024));
-        Update.abort();
+        if (begun) Update.abort();
         return err + b;
     }
     LOGI("update", "download took %lu s; lowest during the download %u KB free, largest block %u KB",
