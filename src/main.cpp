@@ -189,6 +189,7 @@ static void registerRoutes()
     wm.server->on("/api/diag/reset", authed(handleRouteDiagReset));
     wm.server->on("/api/coredump", authed(handleRouteCoreDump));
     wm.server->on("/api/https", authed(handleRouteHttps));
+    wm.server->on("/https.mobileconfig", HTTP_GET, crumbed(handleRouteHttpsMobileconfig));   // public, like the certificate
     buzzerRoutes();   // /api/buzzer, only with BOARD_HAS_BUZZER (buzzer.h)
     wm.server->on("/", HTTP_GET, crumbed(httpsOr(handleRouteWebApp)));   // the web app is the start page
     wm.server->on("/device", crumbed(httpsOr(handleRouteIndex)));          // small fallback page with links

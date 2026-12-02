@@ -42,6 +42,7 @@
 #include <mbedtls/ecp.h>
 #include <mbedtls/oid.h>
 #include <mbedtls/sha256.h>
+#include <mbedtls/base64.h>
 #include <mbedtls/error.h>
 
 #define HTTPS_PORT       443
@@ -59,6 +60,8 @@ static String httpsAlt;                     // NVS "https"/"alt": extra subjectA
 #define HTTPS_MAX_ALT 8
 static volatile bool httpsRegen = false;    // POST regenerate: new key + certificate
 static volatile bool httpsReload = false;   // enabled changed
+// Version of what the certificate contains: an older one is re-issued (same key). 2 = CA:TRUE
+static const uint8_t HTTPS_PROFILE = 2;
 static volatile bool httpsCheck = false;    // alt names changed: check / re-issue the certificate now
 static bool httpsListening = false;
 static uint8_t* httpsCrt = nullptr;        // certificate (DER), exactly httpsCrtLen bytes on the heap
@@ -262,8 +265,12 @@ static bool httpsMakeCert(bool newKey)
     if (!r) r = mbedtls_x509write_crt_set_issuer_name(&crt, subject.c_str());
     if (!r) r = mbedtls_x509write_crt_set_serial(&crt, &serial);
     if (!r) r = mbedtls_x509write_crt_set_validity(&crt, nb, na);
-    if (!r) r = mbedtls_x509write_crt_set_basic_constraints(&crt, 0, -1);
-    if (!r) r = mbedtls_x509write_crt_set_key_usage(&crt, MBEDTLS_X509_KU_DIGITAL_SIGNATURE);
+    // CA:TRUE (path length 0) and keyCertSign: iOS / iPadOS offers "full trust" (Settings > General >
+    // About > Certificate Trust Settings) only for a root certificate; a self-signed server
+    // certificate with CA:FALSE installs but stays untrusted (seen 02/12/2026). Still the server's
+    // own certificate (serverAuth, subjectAltName).
+    if (!r) r = mbedtls_x509write_crt_set_basic_constraints(&crt, 1, 0);
+    if (!r) r = mbedtls_x509write_crt_set_key_usage(&crt, MBEDTLS_X509_KU_DIGITAL_SIGNATURE | MBEDTLS_X509_KU_KEY_CERT_SIGN);
     if (!r) r = mbedtls_x509write_crt_set_subject_key_identifier(&crt);
     if (!r) r = mbedtls_x509write_crt_set_extension(&crt, MBEDTLS_OID_SUBJECT_ALT_NAME, MBEDTLS_OID_SIZE(MBEDTLS_OID_SUBJECT_ALT_NAME), 0, san, sanLen);
     if (!r) r = mbedtls_x509write_crt_set_extension(&crt, MBEDTLS_OID_EXTENDED_KEY_USAGE, MBEDTLS_OID_SIZE(MBEDTLS_OID_EXTENDED_KEY_USAGE), 0, eku, sizeof(eku));
@@ -278,6 +285,7 @@ static bool httpsMakeCert(bool newKey)
     httpsFrom = from; httpsUntil = until; httpsSan = httpsSanNow();
     p.putBytes("crt", httpsCrt, httpsCrtLen);
     p.putUInt("from", from); p.putUInt("until", until); p.putString("san", httpsSan);
+    p.putUChar("prof", HTTPS_PROFILE);
     p.end();
     httpsMsg = "";
     LOGI("https", "certificate for %s (%s) valid until %s, SHA-256 %s", host.c_str(), WiFi.localIP().toString().c_str(),
@@ -301,8 +309,13 @@ static bool httpsEnsureCert(bool forceNewKey)
     if (ok) {
         httpsFrom = p.getUInt("from", 0); httpsUntil = p.getUInt("until", 0); httpsSan = p.getString("san", "");
     }
+    uint8_t prof = p.getUChar("prof", 1);
     p.end();
     if (!ok) { httpsCrtLen = 0; LOGI("https", "no certificate yet - making one"); return httpsMakeCert(false); }
+    if (prof < HTTPS_PROFILE) {
+        LOGI("https", "certificate made by an older firmware (no CA flag): re-issued as a CA with the same key (iOS trust)");
+        return httpsMakeCert(false);
+    }
     if (httpsSan != httpsSanNow()) {
         LOGI("https", "hostname / IP / alt names changed (%s -> %s): certificate re-issued with the same key", httpsSan.c_str(), httpsSanNow().c_str());
         return httpsMakeCert(false);
@@ -753,6 +766,61 @@ static String httpsSetAltNames(const String& in, const char* who)
         LOGI("https", "extra alt names set to '%s' by %s - certificate is re-issued", httpsAlt.c_str(), who);
     }
     return "";
+}
+
+// GET /https.mobileconfig: an iOS / iPadOS / macOS configuration profile with the certificate
+// (payload com.apple.security.root), made from the one in use. Public like the certificate
+// itself (every HTTPS handshake shows it). The UUIDs come from its SHA-256: a new download of the
+// same certificate replaces the installed profile instead of adding a second one.
+// On the device: open it in Safari, Settings > Profile downloaded > Install, then Settings >
+// General > About > Certificate Trust Settings (iOS shows that switch only for root certificates).
+void handleRouteHttpsMobileconfig()
+{
+    if (!httpsCrtLen) { wm.server->send(404, "text/plain; charset=utf-8", "No certificate yet: switch HTTPS on first (web app, Device card)."); return; }
+    uint8_t h[32];
+    mbedtls_sha256_ret(httpsCrt, httpsCrtLen, h, 0);
+    auto uuid = [&](int o) {
+        char u[37];
+        snprintf(u, sizeof(u), "%02X%02X%02X%02X-%02X%02X-4%01X%02X-%04X-%02X%02X%02X%02X%02X%02X",   // version 4, variant 10xx
+                 h[o], h[o + 1], h[o + 2], h[o + 3], h[o + 4], h[o + 5], h[o + 6] & 0x0F, h[o + 7],
+                 0x8000 | ((h[o + 8] & 0x3F) << 8) | h[o + 9], h[o + 10], h[o + 11], h[o + 12], h[o + 13], h[o + 14], h[o + 15]);
+        return String(u);
+    };
+    size_t b64len = 0;
+    mbedtls_base64_encode(nullptr, 0, &b64len, httpsCrt, httpsCrtLen);
+    char* b64 = (char*)malloc(b64len + 1);
+    if (!b64) { wm.server->send(503, "text/plain; charset=utf-8", "Not enough memory, try again"); return; }
+    mbedtls_base64_encode((unsigned char*)b64, b64len + 1, &b64len, httpsCrt, httpsCrtLen);
+    b64[b64len] = 0;
+    String host = httpsHostname(), id = "local.openpelletbridge." + host;
+    String x;
+    x.reserve(b64len + 1600);
+    x += "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+         "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+         "<plist version=\"1.0\">\n<dict>\n"
+         "  <key>PayloadContent</key>\n  <array>\n    <dict>\n"
+         "      <key>PayloadCertificateFileName</key><string>" + host + ".cer</string>\n"
+         "      <key>PayloadContent</key><data>" + String(b64) + "</data>\n"
+         "      <key>PayloadDescription</key><string>The self-signed HTTPS certificate of OpenPelletBridge " + host + "</string>\n"
+         "      <key>PayloadDisplayName</key><string>OpenPelletBridge " + host + "</string>\n"
+         "      <key>PayloadIdentifier</key><string>" + id + ".certificate</string>\n"
+         "      <key>PayloadType</key><string>com.apple.security.root</string>\n"
+         "      <key>PayloadUUID</key><string>" + uuid(0) + "</string>\n"
+         "      <key>PayloadVersion</key><integer>1</integer>\n"
+         "    </dict>\n  </array>\n"
+         "  <key>PayloadDescription</key><string>Lets this device trust https://" + host + ".local/ (the OpenPelletBridge pellet stove controller). "
+         "After installing: Settings, General, About, Certificate Trust Settings.</string>\n"
+         "  <key>PayloadDisplayName</key><string>OpenPelletBridge " + host + " (HTTPS)</string>\n"
+         "  <key>PayloadIdentifier</key><string>" + id + "</string>\n"
+         "  <key>PayloadOrganization</key><string>OpenPelletBridge</string>\n"
+         "  <key>PayloadRemovalDisallowed</key><false/>\n"
+         "  <key>PayloadType</key><string>Configuration</string>\n"
+         "  <key>PayloadUUID</key><string>" + uuid(16) + "</string>\n"
+         "  <key>PayloadVersion</key><integer>1</integer>\n"
+         "</dict>\n</plist>\n";
+    free(b64);
+    wm.server->sendHeader("Content-Disposition", "attachment; filename=\"" + host + ".mobileconfig\"");
+    wm.server->send(200, "application/x-apple-aspen-config", x);
 }
 
 // POST /api/https: enabled=on|off, regenerate=true (new key and certificate)

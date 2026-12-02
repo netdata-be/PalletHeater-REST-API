@@ -630,7 +630,7 @@ button.mini{padding:1px 8px;font-size:11px;font-weight:550;border-radius:7px;mar
     </div>
     <div class="row" id="httpsRow" hidden>
       <span class="lbl"><span data-i="httpsCert"></span><span class="hint" id="httpsValid"></span></span>
-      <span class="keybtns"><button id="httpsOpen" data-i="httpsOpen"></button><button id="httpsDl" data-i="httpsDl"></button><button id="httpsNew" data-i="httpsNew"></button></span>
+      <span class="keybtns"><button id="httpsOpen" data-i="httpsOpen"></button><button id="httpsDl" data-i="httpsDl"></button><button id="httpsIos" data-i="httpsIos"></button><button id="httpsNew" data-i="httpsNew"></button></span>
     </div>
     <div class="row" id="httpsRedirRow" hidden>
       <span class="lbl"><span data-i="httpsRedir"></span><span class="hint" data-i="httpsRedirHint"></span></span>
@@ -1036,7 +1036,7 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     h_leds:"The two LEDs on the board. LED1 (system): white = starting, yellow blinking = connecting to WiFi, green = WiFi connected (all is well), blue double flash = Bluetooth on for a firmware update, purple double flash = config portal (access point), firmware update = LED1 red turning green with the progress, LED2 white blips at the speed of the download (amber: stalled), both green right before the restart, red flashes when it fails, red double flash = the controller crashed or an update was rolled back (a short press of the button clears it), white blink = button pressed. LED2 (stove): off = stove off, yellow breathing = standby, orange blinking = starting / ignition, green = burning, green with a white blip = brazier cleaning, green / orange alternating = final cleaning, red fast = alarm / error, magenta blinking = no answer from the stove; two hard yellow flashes = a warning (pellet reserve, an error counting down, remote sensor not used). 100 % brightness is 40 % of what the LEDs can do (the USB fuse).",
     telnetHint:"Debug menu on port 23, switches immediately", keyRequired:"API key required", keyShow:"Show", keyHide:"Hide", keyCopy:"Copy", keyRotate:"New key",
     httpsOn:"On: https://{0} (port 443)", httpsOff:"Off: only HTTP (port 80)", httpsStarting:"Starting…", httpsCert:"Certificate", httpsValid:"self-signed, ECDSA P-256, valid until {0}",
-    httpsOpen:"Open over HTTPS", httpsDl:"Download", httpsNew:"New certificate", httpsFpLbl:"SHA-256 {0}",
+    httpsOpen:"Open over HTTPS", httpsDl:"Download", httpsIos:"iPhone / iPad", httpsIosTip:"Profile with the certificate: open it in Safari on the iPhone / iPad, then Settings > Profile downloaded > Install, and Settings > General > About > Certificate Trust Settings", httpsNew:"New certificate", httpsFpLbl:"SHA-256 {0}",
     httpsConfirmNew:"Make a new key and certificate? Browsers and devices that trust the current certificate warn again.", httpsMade:"New certificate is being made",
     httpsEnabled:"HTTPS on", httpsDisabled:"HTTPS off",
     httpsRedir:"Redirect HTTP to HTTPS", httpsRedirHint:"Web app pages only; the API stays reachable over HTTP (Home Assistant, scripts)", httpsRedirOn:"Redirect on", httpsRedirOff:"Redirect off",
@@ -1244,7 +1244,7 @@ pelLeft:"Pellets in de bak", pelLearning:"wordt gemeten: vul bij bij het pellet-
     h_leds:"De twee lampjes op het bord. LED1 (systeem): wit = opstarten, geel knipperend = verbinden met WiFi, groen = WiFi verbonden (alles in orde), blauw dubbel flitsen = Bluetooth aan voor een firmware-update, paars dubbel flitsen = configuratieportaal (access point), firmware-update = LED1 rood dat groen wordt met de voortgang, LED2 witte flitsjes op het tempo van de download (amber: hapert), beide groen vlak voor de herstart, rode flitsen als ze mislukt, rood dubbel flitsen = de controller is gecrasht of een update werd teruggedraaid (kort op de knop drukken wist het), wit flitsje = knop ingedrukt. LED2 (kachel): uit = kachel uit, geel ademend = stand-by, oranje knipperend = opstarten / ontsteking, groen = brandt, groen met een wit flitsje = brander reinigen, groen / oranje afwisselend = eindreiniging, rood snel = alarm / fout, magenta knipperend = geen antwoord van de kachel; twee felle gele flitsen = een waarschuwing (pelletreserve, een fout die aftelt, sensor van de afstandsbediening niet gebruikt). 100 % helderheid is 40 % van wat de lampjes kunnen (de USB-zekering).",
     telnetHint:"Debugmenu op poort 23, schakelt meteen", keyRequired:"API-key verplicht", keyShow:"Toon", keyHide:"Verberg", keyCopy:"Kopieer", keyRotate:"Nieuwe key",
     httpsOn:"Aan: https://{0} (poort 443)", httpsOff:"Uit: enkel HTTP (poort 80)", httpsStarting:"Start…", httpsCert:"Certificaat", httpsValid:"zelfondertekend, ECDSA P-256, geldig tot {0}",
-    httpsOpen:"Open via HTTPS", httpsDl:"Download", httpsNew:"Nieuw certificaat", httpsFpLbl:"SHA-256 {0}",
+    httpsOpen:"Open via HTTPS", httpsDl:"Download", httpsIos:"iPhone / iPad", httpsIosTip:"Profiel met het certificaat: open het in Safari op de iPhone / iPad, dan Instellingen > Profiel gedownload > Installeer, en Instellingen > Algemeen > Info > Certificaatvertrouwen", httpsNew:"Nieuw certificaat", httpsFpLbl:"SHA-256 {0}",
     httpsConfirmNew:"Een nieuwe sleutel en een nieuw certificaat maken? Browsers en toestellen die het huidige certificaat vertrouwen, waarschuwen dan opnieuw.", httpsMade:"Nieuw certificaat wordt gemaakt",
     httpsEnabled:"HTTPS aan", httpsDisabled:"HTTPS uit",
     httpsRedir:"HTTP doorsturen naar HTTPS", httpsRedirHint:"Enkel de pagina's van de webapp; de API blijft via HTTP bereikbaar (Home Assistant, scripts)", httpsRedirOn:"Doorsturen aan", httpsRedirOff:"Doorsturen uit",
@@ -1886,6 +1886,7 @@ function renderHttps() {
   $("httpsToggle").checked = !!h.enabled;
   const host = c && c.san ? c.san[1] : (h.url || "").replace(/^https:\/\/|\/$/g, "");
   $("httpsHint").textContent = !h.enabled ? t("httpsOff") : h.listening ? t("httpsOn", host) : (h.problem || t("httpsStarting"));
+  $("httpsIos").title = t("httpsIosTip");
   $("httpsFp").textContent = h.enabled && c ? t("httpsFpLbl", c.sha256) : "";
   $("httpsRow").hidden = !(h.enabled && c);
   $("httpsRedirRow").hidden = $("httpsAltRow").hidden = !h.enabled;
@@ -1951,6 +1952,7 @@ $("httpsNew").onclick = async () => {
   try { await write(t("httpsMade"), "POST", "/api/https", { regenerate: true }); } catch (_) {}
   setTimeout(async () => { try { httpsState = (await api("GET", "/api/https")).data; renderHttps(); } catch (_) {} }, 4000);
 };
+$("httpsIos").onclick = () => { location.href = "/https.mobileconfig"; };   // public: Safari opens it as a profile
 $("httpsDl").onclick = async () => {
   try {
     const r = await fetch("/api/https?cert=pem", { headers: storedKey() ? { "X-API-Key": storedKey() } : {} });
