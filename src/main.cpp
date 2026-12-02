@@ -299,9 +299,6 @@ void setup()
     resetButton.onPressed(buttonPressed);
 #endif
 
-    LOGI("sys", "ready - firmware %s for %s, IP %s", BUILD_VERSION, BUILD_STOVE_MODEL, WiFi.localIP().toString().c_str());
-    buzzerBootSound();   // S3 board: "happy" after a normal start (buzzer.h)
-
     onboardLED.on();
 
     registerRoutes();
@@ -351,6 +348,16 @@ void loop()
         wm.server->handleClient();
         // back to a short read timeout for the next request (see WebServerPeek::readTimeout)
         static_cast<WebServerPeek*>(wm.server.get())->readTimeout(HTTP_READ_TIMEOUT_S);
+    }
+    // "ready" and the start sound only now: setup() is done and telnet (opens its socket in
+    // telnetLoop) and the web server have had their first pass; NTP, history and the sensor task
+    // run (in setup() it came before the web server started)
+    static bool readyDone = false;
+    if (!readyDone) {
+        readyDone = true;
+        LOGI("sys", "ready - firmware %s for %s, IP %s (start took %lu ms)", BUILD_VERSION, BUILD_STOVE_MODEL,
+             WiFi.localIP().toString().c_str(), millis());
+        buzzerBootSound();   // S3 board: "happy" after a normal start (buzzer.h)
     }
     crumb("WiFiManager");
     wm.process();
