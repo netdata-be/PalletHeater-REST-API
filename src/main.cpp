@@ -251,6 +251,7 @@ void setup()
     }
     netEventsSetup();   // log why WiFi drops (before WiFi starts)
     setup_wifi();
+    netBootPickAp();    // the strongest access point before anything downloads (wifiInfo.h)
     buzzerSetup();      // S3 board: buzzer task, watches the stove for its events (buzzer.h); before fwBootInstall: its update sounds
     fwBootInstall();   // install from GitHub asked before the restart: download now, before the rest starts (fwUpdate.h)
     {

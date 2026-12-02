@@ -110,6 +110,51 @@ static void apNoteOutage(const uint8_t* b)
     e->at[0] = millis() | 1;
     roamNow = true;
 }
+// Once at start-up, right after the first connection (before an update download): the driver
+// joined a far weaker access point at almost every start on 02/12/2026 (-82 dBm, the other one
+// -69 .. -72 dBm), although it is set to the strongest one; the roaming loop only moved it a few
+// minutes later, after a GitHub download had already stalled on it. One scan (~2 s) and, when
+// another access point with the same name is ROAM_GAIN_DB stronger, straight to that one.
+void netBootPickAp()
+{
+    if (!wifiConnected || WiFi.status() != WL_CONNECTED) return;
+    int n = WiFi.scanNetworks(false, false);
+    if (n <= 0) { WiFi.scanDelete(); return; }
+    String ssid = WiFi.SSID();
+    const uint8_t* cur = WiFi.BSSID();
+    int curRssi = WiFi.RSSI(), best = -1;
+    for (int i = 0; i < n; i++) {
+        if (WiFi.SSID(i) != ssid) continue;
+        if (cur && memcmp(WiFi.BSSID(i), cur, 6) == 0) { curRssi = WiFi.RSSI(i); continue; }
+        if (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best)) best = i;
+    }
+    if (best < 0 || WiFi.RSSI(best) < curRssi + ROAM_GAIN_DB) {
+        LOGI("wifi", "access point at start-up: %s (%d dBm, ch %d)%s", WiFi.BSSIDstr().c_str(), curRssi, WiFi.channel(),
+             best < 0 ? ", the only one" : "");
+        WiFi.scanDelete();
+        return;
+    }
+    snprintf(roamLast, sizeof(roamLast), "%s (%d dBm, ch %d) -> %s (%d dBm, ch %d)", WiFi.BSSIDstr().c_str(), curRssi, WiFi.channel(),
+             WiFi.BSSIDstr(best).c_str(), WiFi.RSSI(best), WiFi.channel(best));
+    LOGI("wifi", "access point at start-up: %s - moving to the stronger one", roamLast);
+    wifiRoams++;
+    roamReconnect = true;
+    String pass = WiFi.psk();
+    uint8_t b[6]; memcpy(b, WiFi.BSSID(best), 6);
+    int ch = WiFi.channel(best);
+    WiFi.scanDelete();
+    WiFi.begin(ssid.c_str(), pass.c_str(), ch, b);
+    // connected to the new one (right after begin() the status can still show the old connection)
+    auto onNew = [&]() { const uint8_t* c = WiFi.BSSID(); return WiFi.status() == WL_CONNECTED && c && memcmp(c, b, 6) == 0; };
+    for (int w = 0; w < 40 && !onNew(); w++) { esp_task_wdt_reset(); delay(250); }
+    if (!onNew()) {   // not reached: any access point again
+        LOGW("wifi", "access point at start-up: could not join %s - any access point again", roamLast);
+        wifiStaConfigFix();
+        WiFi.begin();
+        for (int w = 0; w < 60 && WiFi.status() != WL_CONNECTED; w++) { esp_task_wdt_reset(); delay(250); }
+    }
+}
+
 static void netRoamLoop()
 {
     // not while a download or a push runs: the reconnect would cut it off (02/12/2026: the GitHub
