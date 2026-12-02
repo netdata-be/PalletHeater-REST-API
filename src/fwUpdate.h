@@ -30,6 +30,7 @@
 static const unsigned long FW_FIRST_CHECK_MS = 2UL * 60UL * 1000UL;   // HTTPS off: first check after start-up (on: at start-up itself)
 static const unsigned long FW_BOOT_WAIT_MS = 90UL * 1000UL;           // HTTPS on: start-up check only within this time
 static const unsigned long FW_CHECK_EVERY_MS = 24UL * 3600UL * 1000UL;
+static const unsigned long FW_REUSE_CHECK_MS = 30UL * 60UL * 1000UL;   // an install uses a check this recent
 
 extern const uint8_t caBundle[] asm("_binary_certs_x509_crt_bundle_bin_start");
 
@@ -327,10 +328,27 @@ static void fwTask(void* arg)
     // one TLS connection at a time: let a running HTTPS session (often the request that
     // started this check) finish first; HTTPS accepts no new one while fwBusy is set
     // (it also hands back its reserved TLS buffers while fwBusy is set)
-    for (int i = 0; i < 100 && (httpsSessionActive || httpsHoldsTls); i++) vTaskDelay(pdMS_TO_TICKS(100));
-    LOGI("update", "%s: checking GitHub (%s) for a newer release than %s", install ? "install" : "update check", FW_REPO, BUILD_VERSION);
-    String err = fwDoCheck();
-    if (!err.length()) {
+    // An install right after a check (the button is only there after one) uses that result: no
+    // second TLS connection in the running firmware (02/12/2026 that one broke off, and the heap it
+    // left was too fragmented for HTTPS). The download after the restart checks the size again.
+    bool reuse = install && fwAssetUrl.length() && fwLatest.length() && fwCheckedAt && millis() - fwCheckedAt < FW_REUSE_CHECK_MS;
+    String err;
+    if (reuse) {
+        LOGI("update", "install: %s from the check %lu s ago", fwLatest.c_str(), (millis() - fwCheckedAt) / 1000);
+    } else {
+        for (int i = 0; i < 100 && (httpsSessionActive || httpsHoldsTls); i++) vTaskDelay(pdMS_TO_TICKS(100));
+        LOGI("update", "%s: checking GitHub (%s) for a newer release than %s", install ? "install" : "update check", FW_REPO, BUILD_VERSION);
+        // a connection that breaks off (truncated answer, DNS, TLS) is tried again, up to 3 times
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            err = fwDoCheck();
+            bool transient = err.startsWith("invalid answer") || err.startsWith("DNS") || err.startsWith("connection to") ||
+                             err.startsWith("GitHub answered HTTP 5");
+            if (!err.length() || !transient || attempt == 3) break;
+            LOGW("update", "check failed (%s) - trying again (%d of 3)", err.c_str(), attempt + 1);
+            vTaskDelay(pdMS_TO_TICKS(3000));
+        }
+    }
+    if (!err.length() && !reuse) {
         pc::Version cur;
         bool parsed = pc::parseVersion(BUILD_VERSION, cur);
         if (pc::updateAvailable(BUILD_VERSION, fwLatest.c_str()))
