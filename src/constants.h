@@ -488,6 +488,7 @@ volatile bool httpsSessionActive = false;
 volatile bool httpsTlsOn = false;            // HTTPS enabled (mirror of httpsEnabled, https.h)
 volatile bool fwBootCheckPending = false;    // start-up check not done yet: HTTPS waits with its buffers
 volatile bool httpsHoldsTls = false;   // the HTTPS server holds its reserved TLS buffers (~34 KB)
+volatile bool pushBusy = false;        // a Web Push is being sent (push.h): HTTPS hands its buffers back meanwhile
 // Telnet debug menu on port 23, stored in NVS ("telnet"/"enabled"), switchable at runtime
 bool telnetEnabled = true;
 

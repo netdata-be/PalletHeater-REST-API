@@ -63,6 +63,7 @@
 #include "wifiInfo.h"
 
 #include "fwUpdate.h"
+#include "push.h"         // Web Push: notifications on phones (VAPID, RFC 8291), /api/push, /sw.js
 
 #include "statusLedApi.h"   // WS2812 status LEDs: states, /api/leds (board only)
 
@@ -190,6 +191,12 @@ static void registerRoutes()
     wm.server->on("/api/coredump", authed(handleRouteCoreDump));
     wm.server->on("/api/https", authed(handleRouteHttps));
     wm.server->on("/https.mobileconfig", HTTP_GET, crumbed(handleRouteHttpsMobileconfig));   // public, like the certificate
+    wm.server->on("/sw.js", HTTP_GET, crumbed(handleRouteServiceWorker));   // public: the service worker of the web app (push)
+    wm.server->on("/api/push", authed(handleRoutePush));
+    wm.server->on("/api/push/subscribe", HTTP_POST, authed(handleRoutePushSubscribe));
+    wm.server->on("/api/push/unsubscribe", HTTP_POST, authed(handleRoutePushUnsubscribe));
+    wm.server->on("/api/push/device", HTTP_POST, authed(handleRoutePushDevice));
+    wm.server->on("/api/push/test", HTTP_POST, authed(handleRoutePushTest));
     buzzerRoutes();   // /api/buzzer, only with BOARD_HAS_BUZZER (buzzer.h)
     wm.server->on("/", HTTP_GET, crumbed(httpsOr(handleRouteWebApp)));   // the web app is the start page
     wm.server->on("/device", crumbed(httpsOr(handleRouteIndex)));          // small fallback page with links
@@ -317,6 +324,7 @@ void setup()
     }
     mqttSetup();   // connects from loop() once enabled and WiFi is up
     loxoneSetup(); // own task for the network; values from loop()
+    pushSetup();   // Web Push: keys, subscribed devices, its sending task (push.h)
     netSetup();    // waits for confirmation of a new static IP
     stoveMutex = xSemaphoreCreateRecursiveMutex();
     // 5 KB stack: it used 2.3 KB at most (measured, esp32_task_stack_free_bytes)
@@ -381,6 +389,7 @@ void loop()
     crumb("pellets"); pelletsTick();
     crumb("MQTT");    mqttLoop();
     crumb("Loxone");  loxoneLoop();
+    crumb("push");    pushLoop();   // notifications on stove events (push.h)
     crumb("network"); netLoop();
     crumb("firmware update check"); fwLoop();
     crumb("firmware confirm"); otaVerifyLoop();   // confirm a new firmware after 2 min with WiFi (otaVerify.h)

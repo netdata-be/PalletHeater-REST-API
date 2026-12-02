@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build certs/x509_crt_bundle.bin: the root CAs the firmware trusts for HTTPS
-(update check and download from GitHub, see src/fwUpdate.h).
+(update check and download from GitHub, see src/fwUpdate.h; Web Push, src/push.h).
 
 Only the roots in ROOTS, not the whole Mozilla store (~140 roots, 54 KB of flash;
 these 10 are about 4 KB). Checked 20/11/2026:
@@ -42,6 +42,14 @@ ROOTS = [
     "DigiCert Global Root G3",
     "DigiCert TLS ECC P384 Root G5",
     "DigiCert TLS RSA4096 Root G5",
+    # Web Push (src/push.h), checked 02/12/2026:
+    #   web.push.apple.com              -> COMODO ECC Certification Authority (iPhone, iPad, Safari)
+    #   fcm.googleapis.com              -> GTS Root R4 (sent cross-signed by GlobalSign Root CA,
+    #                                      which left the Mozilla store; R4 itself is the anchor)
+    #   updates.push.services.mozilla.com -> ISRG Root X1 (Firefox, already above)
+    "COMODO ECC Certification Authority",
+    "GTS Root R1",
+    "GTS Root R4",
 ]
 
 

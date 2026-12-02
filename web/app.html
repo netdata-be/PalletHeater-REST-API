@@ -315,6 +315,11 @@ body:not(.debug) .d{display:none!important}
 .ledboard .led::after{content:"";position:absolute;inset:-9px -1px}   /* a bigger target for the mouse and a finger */
 #led1{left:78.3%}#led2{left:86.2%}
 .ledcap{text-align:center;font-size:12px;margin:0 0 8px}
+.pushdevs{display:flex;flex-direction:column;gap:8px;margin:2px 0 8px}
+.pushdev{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.pushdev .pdh{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.pushdev .pdev{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 12px;margin:6px 0;font-size:13px}
+.pushdev .pdev label{display:flex;gap:6px;align-items:center}
 .bootbtn{position:absolute;left:16.7%;top:14%;width:14%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;padding:0;border:2px solid transparent;background:transparent;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none}
 .bootbtn:hover,.bootbtn:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px rgba(232,89,12,.25)}
 .resetbtn{left:80.5%}
@@ -641,6 +646,11 @@ button.mini{padding:1px 8px;font-size:11px;font-weight:550;border-radius:7px;mar
       <div id="httpsAltList" class="altlist"></div>
       <div class="keybtns" style="width:100%;margin-top:6px"><button id="httpsAltAdd" title="+">+</button><button id="httpsAltSave" class="primary" data-i="httpsAltSaveBtn" hidden></button></div>
     </div>
+    <div class="row" id="pushRow" hidden>
+      <span class="lbl"><span data-i="pushTitle"></span><span data-help="push"></span><span class="hint" id="pushHint">&nbsp;</span></span>
+      <span class="keybtns"><button id="pushToggle"></button><button id="pushTest" data-i="pushTest"></button></span>
+    </div>
+    <div id="pushDevs" class="pushdevs" hidden></div>
     <div class="row" id="ghRow" hidden>
       <span class="lbl"><span data-i="ghTitle"></span><span data-help="ghUpdate"></span><span class="hint" id="ghHint">&nbsp;</span><a class="hint" id="ghNotes" target="_blank" rel="noopener" data-i="ghNotes" hidden></a></span>
       <span class="keybtns"><button id="ghCheck" data-i="ghCheck"></button><button id="ghInstall" class="primary" hidden></button></span>
@@ -965,7 +975,7 @@ const I18N = {
     h_live:"Firmware log: the messages of the controller firmware (WiFi, MQTT, updates, errors), the same as on the serial port, with the time. Output of some built-in libraries is not included. Stove bus: every read and write between the controller and the stove, one line each: time, action, register (RAM or EEPROM and address), value (decimal and hex) and what the value means according to the known register table. A changed value shows the previous one (← was …). With 'Changes only' (on by default) you see the first reading of each register and then only what changes, writes and failures; the colours are explained under the output. Filter on addresses to follow registers, e.g. while pressing keys on the remote. The bus monitor only records while this view is open and stops by itself 60 s after you leave. After a restart the log starts with the last lines from before it (kept in RTC memory, also after a crash, not after a power cut). Log levels per module set how much each part of the firmware writes (kept on the controller).",
     bkExport:"Back up settings", bkImport:"Restore settings", bkTitle:"Restore settings", bkInfo:"Backup of {0} · firmware {1} · {2}", bkModelDiff:"Made for a {0}; this controller is built for a {1}.",
     bkApply:"Restore", bkNote:"Only the checked items are written. The backup holds everything the controller stores, also the passwords (MQTT, Loxone), the API key and the HTTPS key: keep the file safe. Controller items take effect after a restart, which follows by itself. Not in a backup: the WiFi network and its password.", bkAll:"Everything", bkDoneRestart:"Restored – the controller restarts",
-    bkNsNet:"Network: hostname and IP settings", bkNsAuth:"API key and whether it is required", bkNsHttps:"HTTPS: on / off, certificate and key", bkNsTelnet:"Telnet on / off", bkNsMqtt:"MQTT settings and password", bkNsLoxone:"Loxone settings, password and input map", bkNsLeds:"Status LEDs", bkNsBuzzer:"Buzzer: sounds, volume, quiet hours", bkNsPellet:"Pellets: calibration, stock, reserve", bkNsPelcost:"Pellet price", bkNsPlan:"Read planner", bkNsLog:"Log levels", bkNsFwupd:"Automatic update check", bkNsOther:"Settings '{0}'",
+    bkNsNet:"Network: hostname and IP settings", bkNsAuth:"API key and whether it is required", bkNsHttps:"HTTPS: on / off, certificate and key", bkNsTelnet:"Telnet on / off", bkNsMqtt:"MQTT settings and password", bkNsLoxone:"Loxone settings, password and input map", bkNsPush:"Push notifications: key and devices", bkNsLeds:"Status LEDs", bkNsBuzzer:"Buzzer: sounds, volume, quiet hours", bkNsPellet:"Pellets: calibration, stock, reserve", bkNsPelcost:"Pellet price", bkNsPlan:"Read planner", bkNsLog:"Log levels", bkNsFwupd:"Automatic update check", bkNsOther:"Settings '{0}'",
     bkFHist:"History (2-min samples)", bkFHistWeek:"History (hourly, week)", bkFEvents:"Event log", bkFPelletDays:"Pellet use per day", bkFLoxCache:"Loxone input list (cache)", bkFOther:"File {0}",
     secStove:"Stove settings: set point, flame power, fan, energy saving, beep, combustion and pellet quality", secTimers:"Timers PR1 – PR6", secMqtt:"MQTT settings",
     secNet:"Network: hostname and IP settings (take effect after a restart)", secDevice:"Device: Bluetooth, telnet, automatic update check (a Bluetooth change restarts the controller)", secUi:"Display: theme, expert, debug and chart choices",
@@ -1036,6 +1046,8 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     h_leds:"The two LEDs on the board. LED1 (system): white = starting, yellow blinking = connecting to WiFi, green = WiFi connected (all is well), blue double flash = Bluetooth on for a firmware update, purple double flash = config portal (access point), firmware update = LED1 red turning green with the progress, LED2 white blips at the speed of the download (amber: stalled), both green right before the restart, red flashes when it fails, red double flash = the controller crashed or an update was rolled back (a short press of the button clears it), white blink = button pressed. LED2 (stove): off = stove off, yellow breathing = standby, orange blinking = starting / ignition, green = burning, green with a white blip = brazier cleaning, green / orange alternating = final cleaning, red fast = alarm / error, magenta blinking = no answer from the stove; two hard yellow flashes = a warning (pellet reserve, an error counting down, remote sensor not used). 100 % brightness is 40 % of what the LEDs can do (the USB fuse).",
     telnetHint:"Debug menu on port 23, switches immediately", keyRequired:"API key required", keyShow:"Show", keyHide:"Hide", keyCopy:"Copy", keyRotate:"New key",
     httpsOn:"On: https://{0} (port 443)", httpsOff:"Off: only HTTP (port 80)", httpsStarting:"Starting…", httpsCert:"Certificate", httpsValid:"self-signed, ECDSA P-256, valid until {0}",
+    pushTitle:"Push notifications", pushThis:"this device", pushTestCrit:"Test critical", pushTestCritSent:"Critical test notification sent", pushRemove:"Remove", pushRemoveQ:"Stop the notifications to {0}?", pushSaved:"Notifications saved", pushOn:"On on this device", pushOff:"Off on this device", pushTest:"Test", pushTestSent:"Test notification sent", pushOnDone:"Notifications on for this device", pushOffDone:"Notifications off for this device", pushOnHere:"On on this device · {0} device(s)", pushOffHere:"Off on this device · {0} device(s)", pushNeedHttps:"Needs HTTPS: open the web app via https://…", pushNeedHome:"iPhone / iPad: add the web app to the home screen and open it from there", pushNotSupported:"This browser has no push notifications", pushDenied:"Notifications blocked: allow them in the settings of this device", pushLast:"last {0}: {1}", pushSentN:"{0} of {1} sent",
+    h_push:"Notifications on your phone, also when the web app is closed (Web Push). iPhone / iPad (iOS 16.4+): only in the web app added to the home screen, opened over HTTPS with the controller's certificate trusted (iPhone / iPad button at HTTPS). Switch them on per device and choose per device which notifications it gets; ❗ marks the critical ones (error / alarm, pellets used up, no connection with the stove): they come with high priority, and on Android / Chrome they stay until tapped away and vibrate. iPhone has no critical alerts for web apps (they break through silent mode only for native apps with an Apple entitlement). Test sends a message to every device. While a message is sent the controller needs its HTTPS memory for a few seconds: the web app over HTTPS may wait a moment.",
     httpsOpen:"Open over HTTPS", httpsDl:"Download", httpsIos:"iPhone / iPad", httpsIosTip:"Profile with the certificate: open it in Safari on the iPhone / iPad, then Settings > Profile downloaded > Install, and Settings > General > About > Certificate Trust Settings", httpsNew:"New certificate", httpsFpLbl:"SHA-256 {0}",
     httpsConfirmNew:"Make a new key and certificate? Browsers and devices that trust the current certificate warn again.", httpsMade:"New certificate is being made",
     httpsEnabled:"HTTPS on", httpsDisabled:"HTTPS off",
@@ -1173,7 +1185,7 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     h_live:"Firmware-log: de meldingen van de controller-firmware (WiFi, MQTT, updates, fouten), dezelfde als op de seriële poort, met het tijdstip. Uitvoer van sommige ingebouwde bibliotheken zit er niet in. Kachelbus: elke lees- en schrijfopdracht tussen de controller en de kachel, één regel per opdracht: tijd, actie, register (RAM of EEPROM en adres), waarde (decimaal en hex) en wat de waarde betekent volgens de gekende registertabel (in het Engels). Bij een gewijzigde waarde staat de vorige erbij (← was …). Met 'Enkel wijzigingen' (standaard aan) zie je de eerste lezing van elk register en daarna enkel wat verandert, schrijfopdrachten en fouten; de kleuren staan onder de uitvoer uitgelegd. Filter op adressen om registers te volgen, bv. terwijl je toetsen indrukt op de afstandsbediening. De busmonitor neemt enkel op zolang dit scherm open is en stopt vanzelf 60 s nadat je het verlaat. Na een herstart begint de log met de laatste regels van ervoor (bewaard in RTC-geheugen, ook na een crash, niet na een stroomonderbreking). De logniveaus per module bepalen hoeveel elk deel van de firmware schrijft (bewaard op de controller).",
     bkExport:"Back-up instellingen", bkImport:"Instellingen herstellen", bkTitle:"Instellingen herstellen", bkInfo:"Back-up van {0} · firmware {1} · {2}", bkModelDiff:"Gemaakt voor een {0}; deze controller is gebouwd voor een {1}.",
     bkApply:"Herstellen", bkNote:"Enkel de aangevinkte onderdelen worden geschreven. De back-up bevat alles wat de controller bewaart, ook de wachtwoorden (MQTT, Loxone), de API-key en de HTTPS-sleutel: bewaar het bestand veilig. Onderdelen van de controller werken na een herstart, die vanzelf volgt. Niet in een back-up: het WiFi-netwerk en zijn wachtwoord.", bkAll:"Alles", bkDoneRestart:"Teruggezet – de controller herstart",
-    bkNsNet:"Netwerk: hostname en IP-instellingen", bkNsAuth:"API-key en of die verplicht is", bkNsHttps:"HTTPS: aan / uit, certificaat en sleutel", bkNsTelnet:"Telnet aan / uit", bkNsMqtt:"MQTT-instellingen en wachtwoord", bkNsLoxone:"Loxone-instellingen, wachtwoord en koppeling van de ingangen", bkNsLeds:"Statuslampjes", bkNsBuzzer:"Zoemer: geluiden, volume, stille uren", bkNsPellet:"Pellets: kalibratie, voorraad, reserve", bkNsPelcost:"Pelletprijs", bkNsPlan:"Leesplanner", bkNsLog:"Logniveaus", bkNsFwupd:"Automatisch zoeken naar updates", bkNsOther:"Instellingen '{0}'",
+    bkNsNet:"Netwerk: hostname en IP-instellingen", bkNsAuth:"API-key en of die verplicht is", bkNsHttps:"HTTPS: aan / uit, certificaat en sleutel", bkNsTelnet:"Telnet aan / uit", bkNsMqtt:"MQTT-instellingen en wachtwoord", bkNsLoxone:"Loxone-instellingen, wachtwoord en koppeling van de ingangen", bkNsPush:"Pushmeldingen: sleutel en toestellen", bkNsLeds:"Statuslampjes", bkNsBuzzer:"Zoemer: geluiden, volume, stille uren", bkNsPellet:"Pellets: kalibratie, voorraad, reserve", bkNsPelcost:"Pelletprijs", bkNsPlan:"Leesplanner", bkNsLog:"Logniveaus", bkNsFwupd:"Automatisch zoeken naar updates", bkNsOther:"Instellingen '{0}'",
     bkFHist:"Geschiedenis (metingen per 2 min)", bkFHistWeek:"Geschiedenis (per uur, week)", bkFEvents:"Gebeurtenissenlog", bkFPelletDays:"Pelletverbruik per dag", bkFLoxCache:"Loxone-ingangenlijst (cache)", bkFOther:"Bestand {0}",
     secStove:"Kachelinstellingen: gewenste temperatuur, vlamvermogen, ventilator, energy saving, zoemer, verbrandings- en pelletkwaliteit", secTimers:"Timers PR1 – PR6", secMqtt:"MQTT-instellingen",
     secNet:"Netwerk: hostname en IP-instellingen (actief na een herstart)", secDevice:"Toestel: Bluetooth, telnet, automatisch zoeken naar updates (Bluetooth wijzigen herstart de controller)", secUi:"Weergave: thema, expert, debug en grafiekkeuzes",
@@ -1244,6 +1256,8 @@ pelLeft:"Pellets in de bak", pelLearning:"wordt gemeten: vul bij bij het pellet-
     h_leds:"De twee lampjes op het bord. LED1 (systeem): wit = opstarten, geel knipperend = verbinden met WiFi, groen = WiFi verbonden (alles in orde), blauw dubbel flitsen = Bluetooth aan voor een firmware-update, paars dubbel flitsen = configuratieportaal (access point), firmware-update = LED1 rood dat groen wordt met de voortgang, LED2 witte flitsjes op het tempo van de download (amber: hapert), beide groen vlak voor de herstart, rode flitsen als ze mislukt, rood dubbel flitsen = de controller is gecrasht of een update werd teruggedraaid (kort op de knop drukken wist het), wit flitsje = knop ingedrukt. LED2 (kachel): uit = kachel uit, geel ademend = stand-by, oranje knipperend = opstarten / ontsteking, groen = brandt, groen met een wit flitsje = brander reinigen, groen / oranje afwisselend = eindreiniging, rood snel = alarm / fout, magenta knipperend = geen antwoord van de kachel; twee felle gele flitsen = een waarschuwing (pelletreserve, een fout die aftelt, sensor van de afstandsbediening niet gebruikt). 100 % helderheid is 40 % van wat de lampjes kunnen (de USB-zekering).",
     telnetHint:"Debugmenu op poort 23, schakelt meteen", keyRequired:"API-key verplicht", keyShow:"Toon", keyHide:"Verberg", keyCopy:"Kopieer", keyRotate:"Nieuwe key",
     httpsOn:"Aan: https://{0} (poort 443)", httpsOff:"Uit: enkel HTTP (poort 80)", httpsStarting:"Start…", httpsCert:"Certificaat", httpsValid:"zelfondertekend, ECDSA P-256, geldig tot {0}",
+    pushTitle:"Pushmeldingen", pushThis:"dit toestel", pushTestCrit:"Test kritisch", pushTestCritSent:"Kritische testmelding verstuurd", pushRemove:"Verwijder", pushRemoveQ:"De meldingen naar {0} stoppen?", pushSaved:"Meldingen bewaard", pushOn:"Aanzetten op dit toestel", pushOff:"Uitzetten op dit toestel", pushTest:"Test", pushTestSent:"Testmelding verstuurd", pushOnDone:"Meldingen aan voor dit toestel", pushOffDone:"Meldingen uit voor dit toestel", pushOnHere:"Aan op dit toestel · {0} toestel(len)", pushOffHere:"Uit op dit toestel · {0} toestel(len)", pushNeedHttps:"Werkt alleen via HTTPS: open de webapp via https://…", pushNeedHome:"iPhone / iPad: zet de webapp op het beginscherm en open ze van daar", pushNotSupported:"Deze browser kent geen pushmeldingen", pushDenied:"Meldingen geblokkeerd: sta ze toe in de instellingen van dit toestel", pushLast:"laatste {0}: {1}", pushSentN:"{0} van {1} verstuurd",
+    h_push:"Meldingen op je telefoon, ook als de webapp dicht is (Web Push). iPhone / iPad (iOS 16.4+): alleen in de webapp op het beginscherm, geopend via HTTPS met het certificaat van de controller vertrouwd (knop iPhone / iPad bij HTTPS). Zet ze per toestel aan en kies per toestel welke meldingen het krijgt; ❗ zijn de kritische (fout / alarm, pellets op, geen verbinding met de kachel): ze komen met hoge prioriteit, en op Android / Chrome blijven ze staan tot je ze wegtikt en trillen ze. De iPhone kent geen kritische meldingen voor webapps (door de stille modus heen kan alleen een native app met een toelating van Apple). Test stuurt een melding naar elk toestel. Tijdens het versturen heeft de controller een paar seconden zijn HTTPS-geheugen nodig: de webapp via HTTPS kan dan even wachten.",
     httpsOpen:"Open via HTTPS", httpsDl:"Download", httpsIos:"iPhone / iPad", httpsIosTip:"Profiel met het certificaat: open het in Safari op de iPhone / iPad, dan Instellingen > Profiel gedownload > Installeer, en Instellingen > Algemeen > Info > Certificaatvertrouwen", httpsNew:"Nieuw certificaat", httpsFpLbl:"SHA-256 {0}",
     httpsConfirmNew:"Een nieuwe sleutel en een nieuw certificaat maken? Browsers en toestellen die het huidige certificaat vertrouwen, waarschuwen dan opnieuw.", httpsMade:"Nieuw certificaat wordt gemaakt",
     httpsEnabled:"HTTPS aan", httpsDisabled:"HTTPS uit",
@@ -1878,6 +1892,108 @@ function btnRelease(silent) {
   for (const ev of ["pointerup", "pointercancel", "pointerleave"]) r.addEventListener(ev, () => r.classList.remove("down"));
   r.addEventListener("click", () => { r.classList.remove("down"); $("restart").click(); });
 }
+// ---------- Web Push (src/push.h): notifications on this device ----------
+// iPhone / iPad: only in the web app added to the home screen (iOS 16.4+), over HTTPS with a
+// trusted certificate (/https.mobileconfig). The service worker /sw.js shows the messages.
+let pushInfo = null, pushSub = null, pushReg = null;
+const pushSupported = () => window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const pushStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function pushKeyBytes(b64) {
+  const p = "=".repeat((4 - b64.length % 4) % 4), s = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(s, c => c.charCodeAt(0));
+}
+function pushDeviceName() {
+  const ua = navigator.userAgent;
+  const dev = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) || isIos() ? "iPad" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "Browser";
+  const br = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
+  return dev + (br && !(isIos() && br === "Safari") ? " " + br : "") + (pushStandalone() ? " (app)" : "");
+}
+function renderPush() {
+  const on = !!pushSub, n = pushInfo && pushInfo.devices ? pushInfo.devices.length : 0;
+  let hint;
+  if (!window.isSecureContext) hint = t("pushNeedHttps");
+  else if (isIos() && !pushStandalone()) hint = t("pushNeedHome");
+  else if (!pushSupported()) hint = t("pushNotSupported");
+  else if (Notification.permission === "denied") hint = t("pushDenied");
+  else hint = on ? t("pushOnHere", n) : t("pushOffHere", n);
+  const last = pushInfo && pushInfo.last;
+  if (last && last.at) hint += " · " + t("pushLast", fmtHM(new Date(last.at * 1000)), last.error || t("pushSentN", last.sent || 0, (last.devices || []).length));
+  $("pushHint").textContent = hint;
+  $("pushToggle").textContent = t(on ? "pushOff" : "pushOn");
+  $("pushToggle").disabled = !pushSupported() || (isIos() && !pushStandalone()) || Notification.permission === "denied";
+  $("pushTest").disabled = !n || (pushInfo && pushInfo.busy);
+  renderPushDevs();
+}
+// Per subscribed device: which notifications it gets (❗ = critical), tests, remove
+function renderPushDevs() {
+  const box = $("pushDevs"), devs = (pushInfo && pushInfo.devices) || [], evs = (pushInfo && pushInfo.events) || [];
+  box.hidden = !devs.length; box.innerHTML = "";
+  const mine = pushSub ? pushSub.endpoint : "";
+  devs.forEach(dv => {
+    const card = el("div", "pushdev"), head = el("div", "pdh");
+    const here = mine && dv.endpointEnd && mine.endsWith(dv.endpointEnd);
+    head.append(el("span", "", dv.name + (here ? " · " + t("pushThis") : "") + " · " + dv.service));
+    const btns = el("span", "keybtns");
+    const tb = el("button", "mini", t("pushTest")), cb = el("button", "mini", t("pushTestCrit")), rb = el("button", "mini", t("pushRemove"));
+    tb.onclick = () => pushTestOne(dv.id, false); cb.onclick = () => pushTestOne(dv.id, true);
+    rb.onclick = async () => {
+      if (!confirm(t("pushRemoveQ", dv.name))) return;
+      try { await api("POST", "/api/push/unsubscribe", { id: dv.id }); if (here && pushSub) { await pushSub.unsubscribe(); pushSub = null; } } catch (e) { toast(e.message, true); }
+      loadPush();
+    };
+    btns.append(tb, cb, rb); head.append(btns); card.append(head);
+    const grid = el("div", "pdev");
+    for (const ev of evs) {
+      const lab = el("label"), c = document.createElement("input"); c.type = "checkbox"; c.checked = (dv.events || []).includes(ev.id);
+      c.onchange = async () => {
+        const list = evs.filter(x => x.id === ev.id ? c.checked : (dv.events || []).includes(x.id)).map(x => x.id);
+        try { pushInfo = await write(t("pushSaved"), "POST", "/api/push/device", { id: dv.id, events: list.join(",") }); } catch (_) {}
+        renderPush();
+      };
+      lab.append(c, el("span", "", (ev.critical ? "\u2757 " : "") + (lang === "nl" ? ev.nl : ev.en)));
+      grid.append(lab);
+    }
+    card.append(grid); box.append(card);
+  });
+}
+async function pushTestOne(id, critical) {
+  try { await api("POST", "/api/push/test", Object.assign({ id }, critical ? { critical: true } : {})); toast(t(critical ? "pushTestCritSent" : "pushTestSent")); }
+  catch (e) { toast(t("failed", t("pushTest"), e.message), true); }
+  setTimeout(loadPush, 6000);
+}
+async function loadPush() {
+  try { pushInfo = (await api("GET", "/api/push")).data; } catch (_) { pushInfo = null; }
+  $("pushRow").hidden = !pushInfo;
+  if (!pushInfo) return;
+  if (pushSupported()) {
+    try { pushReg = await navigator.serviceWorker.register("/sw.js", { scope: "/" }); pushSub = await pushReg.pushManager.getSubscription(); }
+    catch (_) { pushSub = null; }
+  }
+  renderPush();
+}
+$("pushToggle").onclick = async () => {
+  try {
+    if (pushSub) {   // off on this device
+      await api("POST", "/api/push/unsubscribe", { endpoint: pushSub.endpoint }).catch(() => {});
+      await pushSub.unsubscribe(); pushSub = null; toast(t("pushOffDone"));
+    } else {
+      // asked inside the click: iOS only allows it from a user gesture
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") { toast(t("pushDenied"), true); return renderPush(); }
+      pushReg = pushReg || await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+      pushSub = await pushReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKeyBytes(pushInfo.publicKey) });
+      await api("POST", "/api/push/subscribe", null, { subscription: pushSub.toJSON(), name: pushDeviceName(), lang });
+      toast(t("pushOnDone"));
+    }
+  } catch (e) { toast(t("failed", t("pushTitle"), e.message), true); }
+  loadPush();
+};
+$("pushTest").onclick = async () => {
+  try { await api("POST", "/api/push/test"); toast(t("pushTestSent")); } catch (e) { toast(t("failed", t("pushTest"), e.message), true); }
+  setTimeout(loadPush, 6000); setTimeout(loadPush, 15000);   // the result: the push services answer within a few seconds
+};
 // ---------- HTTPS (port 443, self-signed certificate made on the controller) ----------
 let httpsState = null;
 function renderHttps() {
@@ -2385,7 +2501,7 @@ async function bkFetch(path, opts = {}) {
   return d;
 }
 // NVS namespaces and SPIFFS files: a label per restore item; unknown ones get their own name
-const BK_NS = { net: "bkNsNet", auth: "bkNsAuth", https: "bkNsHttps", telnet: "bkNsTelnet", mqtt: "bkNsMqtt", loxone: "bkNsLoxone", leds: "bkNsLeds",
+const BK_NS = { net: "bkNsNet", auth: "bkNsAuth", https: "bkNsHttps", telnet: "bkNsTelnet", mqtt: "bkNsMqtt", loxone: "bkNsLoxone", push: "bkNsPush", leds: "bkNsLeds",
   buzzer: "bkNsBuzzer", pellet: "bkNsPellet", pelcost: "bkNsPelcost", plan: "bkNsPlan", log: "bkNsLog", fwupd: "bkNsFwupd" };
 const BK_FILES = [["hist", "bkFHist", ["/hist_a.bin", "/hist_b.bin"]], ["histweek", "bkFHistWeek", ["/hist_week.bin"]], ["events", "bkFEvents", ["/events.bin"]],
   ["pelletdays", "bkFPelletDays", ["/pellet_days.bin"]], ["loxcache", "bkFLoxCache", ["/loxctl.txt", "/loxrooms.json", "/loxctl.json"]]];
@@ -4944,7 +5060,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { po
 
 applyStatic(); applyExpert(); renderTimers();
 // Read the remote first so the page starts in the right language
-pollRemote().finally(() => poll().then(() => { loadTimers(); loadHistory(); loadBt(); loadSecurity(); loadLeds(); loadMqtt(); loadLox(); loadAudit(); loadWifi(); loadFw(); loadParams(); loadPelDbg(); loadUse(); loadBuzzer(); }));
+pollRemote().finally(() => poll().then(() => { loadTimers(); loadHistory(); loadBt(); loadSecurity(); loadPush(); loadLeds(); loadMqtt(); loadLox(); loadAudit(); loadWifi(); loadFw(); loadParams(); loadPelDbg(); loadUse(); loadBuzzer(); }));
 setInterval(() => { if (!document.hidden && !offline) { loadMqtt(); if ($("loxForm").hidden) loadLox(); loadAudit(); loadWifi(); if (!fwInfo || !["checking", "downloading", "restarting"].includes(fwInfo.state)) loadFw(); } }, 30000);
 </script>
 </body>

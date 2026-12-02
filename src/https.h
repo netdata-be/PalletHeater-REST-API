@@ -467,7 +467,7 @@ static const char* httpsRelay(mbedtls_ssl_context& ssl, int fd, int ls, uint32_t
             if (lwip_select((fd > ls ? fd : ls) + 1, &rd, nullptr, nullptr, &tv) < 0) return "select error";
             if (FD_ISSET(fd, &rd)) break;
             if (requests && FD_ISSET(ls, &rd)) return "keep-alive ended: another client waits";
-            if (requests && (fwBusy || httpsRegen || httpsCheck)) return "keep-alive ended: update / new certificate";
+            if (requests && (fwBusy || pushBusy || httpsRegen || httpsCheck)) return "keep-alive ended: update / push / new certificate";
             if (millis() - t0 > (requests ? HTTPS_KEEP_IDLE_MS : 10000)) return requests ? "keep-alive idle" : "no request";
         }
         int n = mbedtls_ssl_read(&ssl, buf, HTTPS_BUF_LEN);
@@ -628,7 +628,7 @@ static void httpsTask(void*)
         }
         // the GitHub update check / install has its own TLS connection: do not accept now, the
         // browser's connection waits in the listen queue and is served right after
-        if (fwBusy) { httpsRelease("GitHub update needs the memory"); vTaskDelay(pdMS_TO_TICKS(200)); continue; }
+        if (fwBusy || pushBusy) { httpsRelease(fwBusy ? "GitHub update needs the memory" : "Web Push needs the memory"); vTaskDelay(pdMS_TO_TICKS(200)); continue; }
         // start-up: the GitHub check first (at most ~90 s), then the buffers; connections wait
         if (fwBootCheckPending) { vTaskDelay(pdMS_TO_TICKS(250)); continue; }
         if (!httpsSslReady && !httpsReserve()) {

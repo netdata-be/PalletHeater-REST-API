@@ -940,6 +940,41 @@ curl -X POST "http://openpelletbridge.local/api/https" --data-urlencode "altName
 
 Log module `https` (set with `/api/loglevel`): certificate made / loaded / re-issued, listening, refused connections, slow handshakes; at debug level every connection (client, cipher suite, handshake time, bytes, why it ended).
 
+### `/api/push`
+
+Web Push notifications (RFC 8030 / 8291 / 8292) to phones and computers, also while the web app is closed. The controller sends them itself, straight to the push service of the browser (Apple, Google FCM, Mozilla), with its own VAPID key (P-256, made on the controller, kept in NVS). Switch them on in the web app (*Push notifications*): the browser makes the subscription, the web app sends it here. Needs HTTPS with a trusted certificate ([`/api/https`](#apihttps)); on iPhone / iPad (iOS 16.4+) only in the web app added to the home screen. The service worker is `GET /sw.js` (public). At most 5 devices: a new one replaces the oldest.
+
+Events (`events` in `GET /api/push`), chosen per device:
+
+| id | critical | default | when |
+| --- | --- | --- | --- |
+| `error` | yes | on | an alarm / a stove error (5 s) |
+| `pelletsOut` | yes | on | pellets used up (10 s) |
+| `link` | yes | on | the stove does not answer (2 min) |
+| `remote` | no | on | the remote control not heard (1 min) |
+| `pelletsLow` | no | on | the pellet reserve is running (30 s) |
+| `countdown` | no | off | an error the stove counts down (5 s) |
+| `onOff` | no | off | the stove switched on / off |
+
+A condition must last the time between brackets; it can be reported again once it has been gone for 60 s. In the first 3 minutes after a start only critical events are sent (no messages after every restart). Critical ones go with `Urgency: high`; the service worker keeps them on screen until tapped away and vibrates (Android / Chrome). iOS has no critical alerts for web apps. Every message has a tag of its own (iOS replaces a message with the same tag without a banner). Sending takes a few seconds: meanwhile HTTPS lends its TLS buffers (`busy: true`).
+
+```bash
+curl http://openpelletbridge.local/api/push
+# {"publicKey":"BNno…","events":[{"id":"error","critical":true,"default":true,"en":"Stove error / alarm","nl":"Fout / alarm van de kachel"},…],
+#  "devices":[{"id":0,"name":"iPhone (app)","service":"web.push.apple.com","since":1796202065,"endpointEnd":"pvoZQoayiF0s",
+#   "lang":"nl","events":["error","pelletsOut","link","remote","pelletsLow"]}],
+#  "last":{"at":1796202520,"title":"❗ OpenPelletBridge (critical)","event":"test","critical":true,
+#   "devices":[{"name":"iPhone (app)","service":"web.push.apple.com","http":201,"ms":3559}],"sent":1},"busy":false}
+curl -X POST http://openpelletbridge.local/api/push/subscribe -H "Content-Type: application/json" \
+  -d '{"subscription":{"endpoint":"https://…","keys":{"p256dh":"…","auth":"…"}},"name":"Phone","lang":"nl","events":["error","pelletsOut"]}'
+curl -X POST "http://openpelletbridge.local/api/push/device?id=0&events=error,link,remote&lang=en&name=Kitchen"   # or endpoint=… instead of id
+curl -X POST "http://openpelletbridge.local/api/push/unsubscribe?id=0"                                          # or endpoint=…
+curl -X POST "http://openpelletbridge.local/api/push/test"                       # a test to every device (202, sent in the background)
+curl -X POST "http://openpelletbridge.local/api/push/test?id=0&critical=true"    # one device, as a critical message
+```
+
+`last.devices[].http`: 201 = accepted by the push service; 404 / 410 = the subscription is gone (the device is removed). Log module `push`.
+
 ### `GET /metrics`
 
 Prometheus text format. Contains:

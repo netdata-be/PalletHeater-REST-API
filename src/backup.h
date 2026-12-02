@@ -15,7 +15,7 @@
 #include <nvs.h>
 #include <mbedtls/base64.h>
 
-static const char* const BK_NS[] = { "net", "auth", "https", "telnet", "mqtt", "loxone", "leds", "buzzer",
+static const char* const BK_NS[] = { "net", "auth", "https", "telnet", "mqtt", "loxone", "push", "leds", "buzzer",
                                      "pellet", "pelcost", "plan", "log", "fwupd" };
 // fwupd: only the auto-check setting; the rest is install / trial state of this controller
 static bool bkKeyWanted(const char* ns, const char* key) { return strcmp(ns, "fwupd") || !strcmp(key, "auto"); }

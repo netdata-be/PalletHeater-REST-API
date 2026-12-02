@@ -2490,12 +2490,26 @@
                             ]
                           },
                           "from": {
-                            "oneOf": [{ "type": "integer" }, { "type": "string" }],
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ],
                             "nullable": true,
                             "description": "state: previous stove state code, null for the first logged change; source: stove / remote; power: stove / usb"
                           },
                           "to": {
-                            "oneOf": [{ "type": "integer" }, { "type": "string" }],
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ],
                             "description": "state: new stove state code; source: stove / remote; power: stove / usb"
                           },
                           "up": {
@@ -5774,6 +5788,290 @@
           "Device"
         ]
       }
+    },
+    "/api/push": {
+      "get": {
+        "tags": [
+          "Device"
+        ],
+        "summary": "Web Push: the VAPID public key, the events, the subscribed devices and the last message",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "publicKey": "BNno...",
+                  "events": [
+                    {
+                      "id": "error",
+                      "critical": true,
+                      "default": true,
+                      "en": "Stove error / alarm",
+                      "nl": "Fout / alarm van de kachel"
+                    }
+                  ],
+                  "devices": [
+                    {
+                      "id": 0,
+                      "name": "iPhone (app)",
+                      "service": "web.push.apple.com",
+                      "since": 1796202065,
+                      "endpointEnd": "pvoZQoayiF0s",
+                      "lang": "nl",
+                      "events": [
+                        "error",
+                        "pelletsOut",
+                        "link",
+                        "remote",
+                        "pelletsLow"
+                      ]
+                    }
+                  ],
+                  "busy": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/push/subscribe": {
+      "post": {
+        "tags": [
+          "Device"
+        ],
+        "summary": "Subscribe a device (the browser's PushSubscription), with a name, language and events",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "subscription": {
+                  "endpoint": "https://web.push.apple.com/...",
+                  "keys": {
+                    "p256dh": "...",
+                    "auth": "..."
+                  }
+                },
+                "name": "iPhone (app)",
+                "lang": "nl",
+                "events": [
+                  "error",
+                  "pelletsOut",
+                  "link"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Subscribed (the state as in GET)",
+            "content": {
+              "application/json": {
+                "example": {
+                  "publicKey": "BNno...",
+                  "events": [
+                    {
+                      "id": "error",
+                      "critical": true,
+                      "default": true,
+                      "en": "Stove error / alarm",
+                      "nl": "Fout / alarm van de kachel"
+                    }
+                  ],
+                  "devices": [
+                    {
+                      "id": 0,
+                      "name": "iPhone (app)",
+                      "service": "web.push.apple.com",
+                      "since": 1796202065,
+                      "endpointEnd": "pvoZQoayiF0s",
+                      "lang": "nl",
+                      "events": [
+                        "error",
+                        "pelletsOut",
+                        "link",
+                        "remote",
+                        "pelletsLow"
+                      ]
+                    }
+                  ],
+                  "busy": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not JSON, or not a push subscription"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/push/device": {
+      "post": {
+        "tags": [
+          "Device"
+        ],
+        "summary": "Change the events, language or name of a subscribed device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Device id (GET /api/push)"
+          },
+          {
+            "name": "endpoint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Or the subscription endpoint"
+          },
+          {
+            "name": "events",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma-separated event ids"
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "nl",
+                "en"
+              ]
+            },
+            "description": "Language of the messages"
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Name, max. 40 characters"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved"
+          },
+          "400": {
+            "description": "Unknown event"
+          },
+          "404": {
+            "description": "Not subscribed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/push/unsubscribe": {
+      "post": {
+        "tags": [
+          "Device"
+        ],
+        "summary": "Remove a subscribed device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Device id"
+          },
+          {
+            "name": "endpoint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Or the subscription endpoint"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed"
+          },
+          "404": {
+            "description": "Not subscribed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/push/test": {
+      "post": {
+        "tags": [
+          "Device"
+        ],
+        "summary": "Send a test message, to every device or one (sent in the background)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only this device"
+          },
+          {
+            "name": "critical",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "As a critical message"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Started"
+          },
+          "404": {
+            "description": "No such device"
+          },
+          "409": {
+            "description": "No device subscribed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6588,7 +6886,10 @@
               },
               "board": {
                 "type": "string",
-                "enum": ["esp32-devkit", "opb-s3"],
+                "enum": [
+                  "esp32-devkit",
+                  "opb-s3"
+                ],
                 "description": "Hardware the firmware is built for: ESP32 DevKit or the OpenPelletBridge board (ESP32-S3)"
               },
               "hwRev": {
@@ -6600,10 +6901,23 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "enum": ["bluetooth", "onboardLed", "ws2812", "buzzer", "powerSense", "chipTemp"]
+                  "enum": [
+                    "bluetooth",
+                    "onboardLed",
+                    "ws2812",
+                    "buzzer",
+                    "powerSense",
+                    "chipTemp"
+                  ]
                 },
                 "description": "What this build and board have (board.h BOARD_HAS_* flags). bluetooth: BLE built in; onboardLed: the DevKit's plain LEDs; ws2812: RGB status LEDs; buzzer; powerSense: power source sensing (see power); chipTemp: internal temperature sensor (see chipTemp). Clients hide what is not listed; new names may be added.",
-                "example": ["bluetooth", "ws2812", "buzzer", "powerSense", "chipTemp"]
+                "example": [
+                  "bluetooth",
+                  "ws2812",
+                  "buzzer",
+                  "powerSense",
+                  "chipTemp"
+                ]
               },
               "chipTemp": {
                 "type": "number",
@@ -6632,7 +6946,10 @@
               "source": {
                 "type": "string",
                 "nullable": true,
-                "enum": ["stove", "usb"],
+                "enum": [
+                  "stove",
+                  "usb"
+                ],
                 "description": "stove: the stove's supply (JP1 / JP2 closed); usb: USB-C"
               },
               "since": {
@@ -6950,7 +7267,12 @@
               },
               "miniserver": {
                 "type": "string",
-                "enum": ["online", "offline", "unknown", "off"],
+                "enum": [
+                  "online",
+                  "offline",
+                  "unknown",
+                  "off"
+                ],
                 "description": "Pushes only while online; offline = not reachable or not ready (GET /jdev/cfg/api asked until it answers)"
               },
               "miniserverVersion": {
@@ -7189,7 +7511,10 @@
           },
           "board": {
             "type": "string",
-            "enum": ["esp32-devkit", "opb-s3"]
+            "enum": [
+              "esp32-devkit",
+              "opb-s3"
+            ]
           },
           "state": {
             "type": "string",
