@@ -46,6 +46,7 @@
 #include <mbedtls/error.h>
 
 #define HTTPS_PORT       443
+#define HTTPS_REFUSED_RESTART_MS (5UL * 60 * 1000)   // TLS buffers that long not available: restart
 #define HTTPS_BUF_LEN    1460    // relay buffer between TLS and the local HTTP server
 #define HTTPS_HDR_MAX    1024    // answer header collected to rewrite "Connection: close"
 #define HTTPS_REQ_MAX_MS 150000UL    // one request + answer at most (the web server stops itself after 120 s)
@@ -597,7 +598,7 @@ static void httpsServe(int fd, uint32_t peer, const String& who, int ls)
 static void httpsTask(void*)
 {
     int ls = -1;
-    uint32_t lastCheck = 0, lastRefuseLog = 0;
+    uint32_t lastCheck = 0, lastRefuseLog = 0, refusedSince = 0;
     bool haveCert = false;
     for (;;) {
         if (WiFi.status() != WL_CONNECTED) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
@@ -633,14 +634,26 @@ static void httpsTask(void*)
         if (fwBootCheckPending) { vTaskDelay(pdMS_TO_TICKS(250)); continue; }
         if (!httpsSslReady && !httpsReserve()) {
             // could not get the buffers (fragmented heap): try again in 5 s; connections wait
+            if (!refusedSince) refusedSince = millis() | 1;
             if (millis() - lastRefuseLog > 60000) {
                 lastRefuseLog = millis();
                 LOGW("https", "TLS buffers could not be reserved (%u free, largest block %u) - retrying",
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
             }
+            // The heap does not heal by itself: 02/12/2026 after a GitHub check 78 - 86 KB free but
+            // no two 17 KB blocks (largest 32 KB), HTTPS down for good. After HTTPS_REFUSED_RESTART_MS
+            // a restart (~11 s, the stove runs on), when nothing else needs the controller then.
+            if (millis() - refusedSince > HTTPS_REFUSED_RESTART_MS && !otaActive && !fwBusy && !pushBusy) {
+                char b[140];
+                snprintf(b, sizeof(b), "HTTPS: TLS buffers not available for %lu min (heap fragmented: %u KB free, largest block %u KB)",
+                         HTTPS_REFUSED_RESTART_MS / 60000, (unsigned)(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
+                         (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
+                restartWith(b);
+            }
             httpsStats.refused++;
             vTaskDelay(pdMS_TO_TICKS(5000)); continue;
         }
+        refusedSince = 0;
         fd_set rd; FD_ZERO(&rd); FD_SET(ls, &rd);
         struct timeval tv = { 1, 0 };
         if (lwip_select(ls + 1, &rd, nullptr, nullptr, &tv) <= 0) continue;
