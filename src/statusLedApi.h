@@ -88,6 +88,16 @@ void ledsStateTick()
     ledNight = ledNightNow();
 }
 
+// New LED settings (web app, telnet): applied at once, stored in NVS
+static void ledApply(const LedSettings& c, const char* who)
+{
+    ledCfg = c;
+    ledSaveSettings();
+    ledNight = ledNightNow();
+    LOGI("sys", "status LEDs: %s, brightness %u %%, night off %s (%02u - %02u h) (%s)", c.enabled ? "on" : "off",
+         c.brightness, c.night ? "on" : "off", c.nightFrom, c.nightTo, who);
+}
+
 // GET/POST /api/leds: enabled, brightness 1 - 100 (% of the driver's cap), night (off from
 // nightFrom to nightTo, local hours), test=true|false (hardware test, not stored); GET also
 // shows what the LEDs show now
@@ -116,12 +126,8 @@ void handleRouteLeds()
         if (has("nightTo")) { if (!pc::parseIntRange(arg("nightTo").c_str(), 0, 23, v)) err = "nightTo must be 0 - 23"; else c.nightTo = v; }
         if (err.length()) { json["result"] = "failed - " + err; code = 400; }
         else {
-            ledCfg = c;
-            ledSaveSettings();
-            ledNight = ledNightNow();
+            ledApply(c, clientIp().c_str());
             json["result"] = "success";
-            LOGI("sys", "status LEDs: %s, brightness %u %%, night off %s (%02u - %02u h) (%s)", c.enabled ? "on" : "off",
-                 c.brightness, c.night ? "on" : "off", c.nightFrom, c.nightTo, clientIp().c_str());
         }
     } else if (wm.server->method() != HTTP_GET) { wm.server->send(405); return; }
     json["enabled"] = ledCfg.enabled;

@@ -880,6 +880,18 @@ void handleRouteLoxone()
 //      lang: texts (stateText, errText, warnText) auto (as the remote control) / nl / en
 //      only the given fields change; password "" keeps the stored one, "-" clears it;
 //      map = JSON object {"key":"virtual input"}, replaces the whole map
+// New settings (web app, telnet): checked, stored, picked up by the task. "" or what is wrong.
+static String loxApplyConfig(const LoxoneConfig& c, const char* who)
+{
+    if (c.push && !c.host.length()) return "host is required for the pushes";
+    bool hostChanged = c.host != loxCfg.host;
+    { LoxLock l; loxCfg = c; loxCfgVer++; }
+    loxSaveConfig();
+    if (hostChanged && spiffsMounted) { SPIFFS.remove(LOX_CTL_FILE); SPIFFS.remove(LOX_ROOMS_FILE); LoxLock l; loxControls = ""; }   // the list of another Miniserver
+    LOGI("loxone", "settings changed by %s: Miniserver %s, push %s", who, c.host.c_str(), c.push ? "on" : "off");
+    return "";
+}
+
 void handleRouteLoxoneConfig()
 {
     int code = 200;
@@ -902,16 +914,9 @@ void handleRouteLoxoneConfig()
         if (has("lang")) { String l = arg("lang"); l.toLowerCase();
                            if (l == "auto") c.lang = 0; else if (l == "nl") c.lang = 1; else if (l == "en") c.lang = 2; else err = "lang must be auto / nl / en"; }
         if (has("map") && !err.length()) err = loxParseMap(wm.server->arg("map"), c);
-        if (!err.length() && c.push && !c.host.length()) err = "host is required for the pushes";
+        if (!err.length()) err = loxApplyConfig(c, clientIp().c_str());
         if (err.length()) { result = "failed - " + err; code = 400; }
-        else {
-            bool hostChanged = c.host != loxCfg.host;
-            { LoxLock l; loxCfg = c; loxCfgVer++; }
-            loxSaveConfig();
-            if (hostChanged && spiffsMounted) { SPIFFS.remove(LOX_CTL_FILE); SPIFFS.remove(LOX_ROOMS_FILE); LoxLock l; loxControls = ""; }   // the list of another Miniserver
-            result = "success";
-            LOGI("loxone", "settings changed by %s: Miniserver %s, push %s", clientIp().c_str(), c.host.c_str(), c.push ? "on" : "off");
-        }
+        else result = "success";
     } else if (wm.server->method() != HTTP_GET) { wm.server->send(405); return; }
     DynamicJsonDocument json(9216);
     if (result.length()) json["result"] = result;
