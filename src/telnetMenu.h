@@ -1125,6 +1125,155 @@ static const TmItem TM_KEY_ITEMS[] = {
 };
 static const TmMenu TM_APIKEY = { "API key", TM_KEY_ITEMS, 3, tmKeyInfo, 0 };
 
+// Loxone: the same settings as the web app (loxApplyConfig), applied at once
+static void tmLoxApply(const LoxoneConfig& c, const char* what)
+{
+    String err = loxApplyConfig(c, tmSource());
+    if (err.length()) tmMsgSet(false, "Not changed: " + err + ".");
+    else tmMsgSet(true, String(what) + " saved.");
+}
+static LoxoneConfig tmLoxCfg() { LoxLock l; return loxCfg; }
+static void tmLoxInfo()
+{
+    LoxoneConfig c = tmLoxCfg();
+    String ver, err;
+    { LoxLock l; ver = loxMsVersion; err = loxLastError; }
+    uint32_t now = millis();
+    if (!c.push) tkv("Status", "push off (the number line GET /api/loxone always works)");
+    else if (loxMs == LXM_ONLINE) {
+        uint32_t s = (now - loxMsSince) / 1000;
+        tkv("Status", A_GRN "online" A_RST "%s%s, for %lu min", ver.length() ? " (" : "", ver.length() ? (ver + ")").c_str() : "", (unsigned long)(s / 60));
+    }
+    else tkv("Status", "%s", loxMs == LXM_OFFLINE ? A_YEL "offline / not ready - pushes paused" A_RST : "not known yet");
+    tkv("Pushes", "%lu sent, %lu failed, %lu retries", (unsigned long)loxPushes, (unsigned long)loxPushFail, (unsigned long)loxRetries);
+    if (err.length()) tkv("Last error", "%s (%lu s ago)", err.c_str(), (unsigned long)((now - loxLastErrMs) / 1000));
+    int mapped = 0;
+    for (int i = 0; i < LX_TOTAL; i++) if (c.target[i].length()) mapped++;
+    tkv("Inputs", "%d of %d values pushed (set the map in the web app)", mapped, LX_TOTAL);
+}
+// The Miniservers of the last search, as "name address:port (version)"
+static String tmLoxFound(String* host = nullptr, uint16_t* port = nullptr)
+{
+    String r;
+    { LoxLock l; r = loxFound; }
+    if (loxJob == 3 || (loxJobBusy && !r.length())) return "searching ...";
+    if (!r.length()) return "-";
+    DynamicJsonDocument d(2048);
+    if (deserializeJson(d, r)) return "-";
+    JsonArray a = d["found"];
+    if (a.isNull() || !a.size()) return "none found";
+    JsonObject f = a[0];
+    if (host) *host = f["host"].as<String>();
+    if (port) *port = f["port"] | 80;
+    String s = String(f["name"] | "?") + " " + f["host"].as<String>() + ":" + (int)(f["port"] | 80) + " (" + String(f["version"] | "?") + ")";
+    if (a.size() > 1) s += " + " + String(a.size() - 1) + " more";
+    return s;
+}
+static String tmLoxTest()
+{
+    String r;
+    { LoxLock l; r = loxTestResult; }
+    if (loxJob == 1 || (loxJobBusy && !r.length())) return "running ...";
+    if (!r.length()) return "-";
+    DynamicJsonDocument d(4096);
+    if (deserializeJson(d, r)) return "-";
+    if (d["ok"] | false) return A_GRN "ok" A_RST;
+    String e = d["error"] | d["webService"]["error"] | "";
+    return String(A_YEL "failed" A_RST) + (e.length() ? ": " + e : String(""));
+}
+static void tmLoxValue(int i, String& v)
+{
+    LoxoneConfig c = tmLoxCfg();
+    static const char* const LANG[] = { "as the remote control", "Dutch", "English" };
+    switch (i) {
+    case 0: v = c.push ? "on" : "off"; break;
+    case 1: v = c.host.length() ? c.host : String("-"); break;
+    case 2: v = String(c.port); break;
+    case 3: v = c.user.length() ? c.user : String("-"); break;
+    case 4: v = c.pass.length() ? "set" : "-"; break;
+    case 5: v = String(c.interval) + " s"; break;
+    case 6: v = c.sw.length() ? c.sw : String("-"); break;
+    case 7: v = LANG[c.lang < 3 ? c.lang : 0]; break;
+    case 8: v = tmLoxFound(); break;
+    case 10: v = tmLoxTest(); break;
+    }
+}
+static void tmLoxHost(const String& t) { LoxoneConfig c = tmLoxCfg(); c.host = t; tmLoxApply(c, "Miniserver"); }
+static void tmLoxPort(const String& t)
+{
+    int p = 0;
+    if (!pc::parseIntRange(t.c_str(), 1, 65535, p)) { tmMsgSet(false, "Port must be 1 - 65535."); return; }
+    LoxoneConfig c = tmLoxCfg(); c.port = p; tmLoxApply(c, "Port");
+}
+static void tmLoxUser(const String& t) { LoxoneConfig c = tmLoxCfg(); c.user = t; tmLoxApply(c, "User"); }
+static void tmLoxPass(const String& t)
+{
+    if (!t.length()) { tmMsgSet(true, "Password unchanged."); return; }
+    LoxoneConfig c = tmLoxCfg(); c.pass = t == "-" ? String("") : t; tmLoxApply(c, t == "-" ? "Empty password" : "Password");
+}
+static void tmLoxInterval(const String& t)
+{
+    int s = 0;
+    if (!pc::parseIntRange(t.c_str(), 10, 3600, s)) { tmMsgSet(false, "Heartbeat must be 10 - 3600 s."); return; }
+    LoxoneConfig c = tmLoxCfg(); c.interval = s; tmLoxApply(c, "Heartbeat");
+}
+static void tmLoxSwitch(const String& t) { LoxoneConfig c = tmLoxCfg(); c.sw = t; tmLoxApply(c, "Switch"); }
+static void tmLoxMapView()
+{
+    LoxoneConfig c = tmLoxCfg();
+    LoxSnap s;
+    { LoxLock l; s = loxSnap; }
+    String t;
+    char line[160];
+    for (int i = 0; i < LX_TOTAL; i++) {
+        snprintf(line, sizeof(line), "   %-10s %-24s %s\n", LOX_KEYS[i].key, s.valid ? loxValueText(s, i).substring(0, 24).c_str() : "-",
+                 c.target[i].length() ? c.target[i].c_str() : A_DIM "not pushed" A_RST);
+        t += line;
+    }
+    t += "\n   key        value now                virtual input in the Miniserver\n";
+    tmShowText("Loxone inputs", t);
+}
+static void tmLoxOpen(int i)
+{
+    LoxoneConfig c = tmLoxCfg();
+    switch (i) {
+    case 0: c.push = !c.push; tmLoxApply(c, c.push ? "Push on" : "Push off"); break;
+    case 1: tmInputStart("Miniserver (IP address or name)", tmLoxHost, 63, "Or 'Find Miniserver' below"); break;
+    case 2: tmInputStart("Port of the Miniserver's web service", tmLoxPort, 5, "Usually 80"); break;
+    case 3: tmInputStart("Loxone user (empty = none)", tmLoxUser, 63); break;
+    case 4: tmInputSecretStart("Loxone password", tmLoxPass, 63, "Empty = unchanged, '-' = no password. Telnet is not encrypted."); break;
+    case 5: tmInputStart("Heartbeat (s)", tmLoxInterval, 4, "seq goes up at least this often: 10 - 3600"); break;
+    case 6: tmInputStart("Switch (name or UUID, empty = none)", tmLoxSwitch, 63, "The virtual input that follows the stove on / off"); break;
+    case 7: c.lang = (c.lang + 1) % 3; tmLoxApply(c, "Language of the texts"); break;
+    case 8: if (loxJob || loxJobBusy) { tmMsgSet(false, "A test or a search is already running."); break; }
+            { LoxLock l; loxFound = ""; } loxJob = 3;
+            tmMsgSet(true, "Searching the network (SSDP, ~3 s); the result shows next to the item."); break;
+    case 9: { String h; uint16_t p = 80;
+              tmLoxFound(&h, &p);
+              if (!h.length()) { tmMsgSet(false, "Nothing found yet: 'Find Miniserver' first."); break; }
+              c.host = h; c.port = p; tmLoxApply(c, ("Miniserver " + h).c_str()); break; }
+    case 10: if (loxJob || loxJobBusy) { tmMsgSet(false, "A test or a search is already running."); break; }
+             { LoxLock l; loxTestResult = ""; } loxJob = 1;
+             tmMsgSet(true, "Test started: login, then every mapped value once (not the switch)."); break;
+    case 11: tmLoxMapView(); break;
+    }
+}
+static const TmItem TM_LOX_ITEMS[] = {
+    { "Push",                tmLoxValue, tmLoxOpen, "Enter: switch the web service pushes on / off", TI_TOGGLE },
+    { "Miniserver",          tmLoxValue, tmLoxOpen, "IP address or name of the Miniserver", TI_EDIT },
+    { "Port",                tmLoxValue, tmLoxOpen, "Port of its web service (HTTP)", TI_EDIT },
+    { "User",                tmLoxValue, tmLoxOpen, "A Loxone user with access to the inputs", TI_EDIT },
+    { "Password",            tmLoxValue, tmLoxOpen, "Typed as *; telnet itself is not encrypted", TI_EDIT },
+    { "Heartbeat",           tmLoxValue, tmLoxOpen, "seq goes up at least this often (s)", TI_EDIT },
+    { "Switch",              tmLoxValue, tmLoxOpen, "Virtual input that follows the stove on / off", TI_EDIT },
+    { "Language of the texts", tmLoxValue, tmLoxOpen, "Enter: as the remote control / Dutch / English", TI_TOGGLE },
+    { "Find Miniserver",     tmLoxValue, tmLoxOpen, "Search the network (SSDP); the first one found shows here", TI_ACT },
+    { "Use the one found",   nullptr,    tmLoxOpen, "Take its address and port", TI_ACT },
+    { "Test",                tmLoxValue, tmLoxOpen, "Login, then every mapped value once", TI_ACT },
+    { "Inputs",              nullptr,    tmLoxOpen, "Each value, what it is now and the input it goes to", TI_VIEW },
+};
+static const TmMenu TM_LOX = { "Loxone", TM_LOX_ITEMS, 12, tmLoxInfo, 2000 };
+
 // Services menu
 static bool tmTelnetOffPending = false;   // switched off from telnetLoop, not inside this session's key handler
 static void tmTelnetOffYes() { tmTelnetOffPending = true; }
@@ -1140,6 +1289,7 @@ static void tmSvcValue(int i, String& v)
               break; }
     case 3: v = apiKeyRequired ? "required" : "off"; break;
     case 4: v = "on"; break;
+    case 6: v = !tmLoxCfg().push ? "off" : loxMs == LXM_ONLINE ? "on, online" : loxMs == LXM_OFFLINE ? "on, offline" : "on"; break;
     }
 }
 static void tmSvcOpen(int i)
@@ -1154,6 +1304,7 @@ static void tmSvcOpen(int i)
     case 3: tmMenu(&TM_APIKEY); break;
     case 4: tmConfirmStart("   Switch telnet off? This session ends. Switch it on again in the web app\n   (Device card) or with POST /api/telnet?enabled=true.", tmTelnetOffYes); break;
     case 5: tmView(&TM_SERVICES); break;
+    case 6: tmMenu(&TM_LOX); break;
     }
 }
 static const TmItem TM_SVC_ITEMS[] = {
@@ -1163,8 +1314,9 @@ static const TmItem TM_SVC_ITEMS[] = {
     { "API key",     tmSvcValue, tmSvcOpen, "Required or not, show, make a new one", TI_MENU },
     { "Telnet",      tmSvcValue, tmSvcOpen, "Switch this menu off (asks first)", TI_ASK },
     { "Overview",    nullptr,    tmSvcOpen, "All services with their counters, refreshes by itself", TI_VIEW },
+    { "Loxone",      tmSvcValue, tmSvcOpen, "Pushes to the Miniserver: address, login, find, test, inputs", TI_MENU },
 };
-static const TmMenu TM_SVC = { "Services", TM_SVC_ITEMS, 6, nullptr, 3000 };
+static const TmMenu TM_SVC = { "Services", TM_SVC_ITEMS, 7, nullptr, 3000 };
 
 static void tmSystemRender()
 {
@@ -1222,6 +1374,210 @@ static void tmLogMenuOpen()
     tmMenu(&tmLogMenu);
 }
 
+#if BOARD_HAS_WS2812
+// Status LEDs (board): the same settings as the web app (ledApply), the hardware test
+static void tmLedInfo()
+{
+    tkv("LED1 (system)", "%s", LED_LOOK[ledSysState()].name);
+    tkv("LED2 (stove)", "%s%s", LED_LOOK[ledStove].name, ledStoveWarn ? " + warning" : "");
+    if (ledNight) tkv("Now", "night: off");
+    tpl(A_DIM "   The web app's LED card shows them live, with what each colour means." A_RST);
+}
+static void tmLedValue(int i, String& v)
+{
+    switch (i) {
+    case 0: v = ledCfg.enabled ? "on" : "off"; break;
+    case 1: v = String(ledCfg.brightness) + " %"; break;
+    case 2: v = ledCfg.night ? "on" : "off"; break;
+    case 3: { char b[8]; snprintf(b, sizeof(b), "%02u:00", ledCfg.nightFrom); v = b; break; }
+    case 4: { char b[8]; snprintf(b, sizeof(b), "%02u:00", ledCfg.nightTo); v = b; break; }
+    case 5: v = ledTestActive ? String("running, ") + ledTestPhase(millis()) : String("off"); break;
+    }
+}
+static void tmLedBright(const String& t)
+{
+    int v = 0;
+    if (!pc::parseIntRange(t.c_str(), 1, 100, v)) { tmMsgSet(false, "Brightness must be 1 - 100."); return; }
+    LedSettings c = ledCfg; c.brightness = v; ledApply(c, tmSource()); tmMsgSet(true, "Brightness saved.");
+}
+static void tmLedHour(const String& t, bool from)
+{
+    int v = 0;
+    if (!pc::parseIntRange(t.c_str(), 0, 23, v)) { tmMsgSet(false, "Hour must be 0 - 23."); return; }
+    LedSettings c = ledCfg; (from ? c.nightFrom : c.nightTo) = v; ledApply(c, tmSource()); tmMsgSet(true, "Night hours saved.");
+}
+static void tmLedFrom(const String& t) { tmLedHour(t, true); }
+static void tmLedTo(const String& t) { tmLedHour(t, false); }
+static void tmLedOpen(int i)
+{
+    LedSettings c = ledCfg;
+    switch (i) {
+    case 0: c.enabled = !c.enabled; ledApply(c, tmSource()); tmMsgSet(true, c.enabled ? "LEDs on." : "LEDs off."); break;
+    case 1: tmInputStart("Brightness (%)", tmLedBright, 3, "1 - 100; 100 % = 40 % PWM (the USB fuse)"); break;
+    case 2: c.night = !c.night; ledApply(c, tmSource()); tmMsgSet(true, c.night ? "Off at night." : "On at night too."); break;
+    case 3: tmInputStart("Night from (hour)", tmLedFrom, 2, "0 - 23, local time (needs the clock)"); break;
+    case 4: tmInputStart("Night until (hour)", tmLedTo, 2, "0 - 23"); break;
+    case 5: if (ledTestActive) { ledTestEnd(tmSource()); tmMsgSet(true, "Hardware test stopped."); }
+            else { ledTestBegin(tmSource()); tmMsgSet(true, "Hardware test running: every press of the button plays the next sound."); }
+            break;
+    }
+}
+static const TmItem TM_LED_ITEMS[] = {
+    { "LEDs",            tmLedValue, tmLedOpen, "Enter: on / off (also 2x on the button)", TI_TOGGLE },
+    { "Brightness",      tmLedValue, tmLedOpen, "1 - 100 %", TI_EDIT },
+    { "Off at night",    tmLedValue, tmLedOpen, "Enter: on / off", TI_TOGGLE },
+    { "Night from",      tmLedValue, tmLedOpen, "Hour (local time)", TI_EDIT },
+    { "Night until",     tmLedValue, tmLedOpen, "Hour (local time)", TI_EDIT },
+    { "Hardware test",   tmLedValue, tmLedOpen, "Enter: start / stop (also 5x on the button)", TI_TOGGLE },
+};
+static const TmMenu TM_LEDS = { "Status LEDs", TM_LED_ITEMS, 6, tmLedInfo, 1000 };
+#endif
+
+#if BOARD_HAS_BUZZER
+// Buzzer (board): the same settings as the web app (buzzerSave); per event on / off, its sound, a test
+static int tmBzEvent = 0;   // the event of the event menu
+static void tmBzSave(const BuzzerCfg& c, const char* what)
+{
+    buzzerSave(c);
+    LOGI("sys", "buzzer settings changed by %s", tmSource());
+    tmMsgSet(true, String(what) + " saved.");
+}
+static String tmHm(uint16_t m) { char b[6]; snprintf(b, sizeof(b), "%02u:%02u", m / 60, m % 60); return b; }
+static void tmBzInfo()
+{
+    BuzzerCfg c = bzCfg();
+    const char* p = bzPlaying;
+    tkv("Now", "%s", bzMuted ? "an error sounds, muted" : p ? (String("playing ") + p).c_str() : bzQuietNow(c) ? "quiet hours" : "silent");
+}
+static void tmBzValue(int i, String& v)
+{
+    BuzzerCfg c = bzCfg();
+    switch (i) {
+    case 0: v = c.enabled ? "on" : "off"; break;
+    case 1: v = String(c.volume) + " %"; break;
+    case 2: v = c.quiet ? "on" : "off"; break;
+    case 3: v = tmHm(c.quietFrom); break;
+    case 4: v = tmHm(c.quietTo); break;
+    case 5: v = c.quietAlarms ? "yes" : "no"; break;
+    case 6: { int on = 0; for (int e = 0; e < BZ_EVENTS; e++) if (c.evOn & (1 << e)) on++; v = String(on) + " of " + BZ_EVENTS + " on"; break; }
+    }
+}
+static void tmBzVolume(const String& t)
+{
+    int v = 0;
+    if (!pc::parseIntRange(t.c_str(), 0, 100, v)) { tmMsgSet(false, "Volume must be 0 - 100."); return; }
+    BuzzerCfg c = bzCfg(); c.volume = v; tmBzSave(c, "Volume");
+    buzzerPlay(pc::beepPresetIndex("beep"));
+}
+static void tmBzTime(const String& t, bool from)
+{
+    int m = pc::clockMinutes(t.c_str());
+    if (m < 0) { tmMsgSet(false, "Time must be HH:MM."); return; }
+    BuzzerCfg c = bzCfg(); (from ? c.quietFrom : c.quietTo) = m; tmBzSave(c, "Quiet hours");
+}
+static void tmBzFrom(const String& t) { tmBzTime(t, true); }
+static void tmBzTo(const String& t) { tmBzTime(t, false); }
+extern const TmMenu TM_BZ_EVENTS, TM_BZ_EVENT;
+// The sounds as a list to choose from (no typing): tmSoundFor -1 = Enter plays it; an event
+// index = Enter makes it that event's sound (saved, played, back to the event)
+static int tmSoundFor = -1;
+static TmItem tmSoundItems[24];
+static TmMenu tmSounds = { "Sounds", tmSoundItems, 0, nullptr, 0 };
+static void tmSoundValue(int i, String& v)
+{
+    if (tmSoundFor >= 0) { if (bzCfg().preset[tmSoundFor] == i) v = "<- now"; }
+    else if (bzPlaying && !strcmp(bzPlaying, tmSoundItems[i].label)) v = "playing";
+}
+static void tmSoundOpen(int i)
+{
+    if (tmSoundFor < 0) { buzzerPlay(i); tmMsgSet(true, String("Playing ") + tmSoundItems[i].label + "."); return; }
+    BuzzerCfg c = bzCfg(); c.preset[tmSoundFor] = i; tmBzSave(c, "Sound");
+    buzzerPlay(i);
+    tmPop();
+}
+static void tmSoundsOpen(int forEvent)
+{
+    int n; const pc::BeepPreset* p = pc::beepPresets(n);
+    if (n > (int)(sizeof(tmSoundItems) / sizeof(tmSoundItems[0]))) n = sizeof(tmSoundItems) / sizeof(tmSoundItems[0]);
+    for (int k = 0; k < n; k++) tmSoundItems[k] = { p[k].name, tmSoundValue, tmSoundOpen, forEvent < 0 ? "Enter: play it" : "Enter: use this sound (it plays)", TI_ACT };
+    tmSoundFor = forEvent;
+    tmSounds.n = n;
+    tmSounds.title = forEvent < 0 ? "Play a sound" : "Choose the sound";
+    tmSounds.refreshMs = forEvent < 0 ? 500 : 0;
+    int cur = forEvent >= 0 ? bzCfg().preset[forEvent] : 0;
+    tmMenu(&tmSounds, cur >= 0 && cur < n ? cur : 0);
+}
+static void tmBzOpen(int i)
+{
+    BuzzerCfg c = bzCfg();
+    switch (i) {
+    case 0: c.enabled = !c.enabled; tmBzSave(c, c.enabled ? "Buzzer on" : "Buzzer off"); break;
+    case 1: tmInputStart("Volume (%)", tmBzVolume, 3, "0 - 100"); break;
+    case 2: c.quiet = !c.quiet; tmBzSave(c, c.quiet ? "Quiet hours on" : "Quiet hours off"); break;
+    case 3: tmInputStart("Quiet from (HH:MM)", tmBzFrom, 5, "Local time"); break;
+    case 4: tmInputStart("Quiet until (HH:MM)", tmBzTo, 5, "Local time"); break;
+    case 5: c.quietAlarms = !c.quietAlarms; tmBzSave(c, "Alarms in the quiet hours"); break;
+    case 6: tmMenu(&TM_BZ_EVENTS); break;
+    case 7: tmSoundsOpen(-1); break;
+    case 8: buzzerStop(); tmMsgSet(true, "Stopped (a sounding error is muted until it clears)."); break;
+    }
+}
+static const TmItem TM_BZ_ITEMS[] = {
+    { "Buzzer",                 tmBzValue, tmBzOpen, "Enter: on / off (also 3x on the button)", TI_TOGGLE },
+    { "Volume",                 tmBzValue, tmBzOpen, "0 - 100 %", TI_EDIT },
+    { "Quiet hours",            tmBzValue, tmBzOpen, "Enter: on / off", TI_TOGGLE },
+    { "Quiet from",             tmBzValue, tmBzOpen, "HH:MM", TI_EDIT },
+    { "Quiet until",            tmBzValue, tmBzOpen, "HH:MM", TI_EDIT },
+    { "Alarms in quiet hours",  tmBzValue, tmBzOpen, "Enter: the error countdown and the alarm sound anyway, or not", TI_TOGGLE },
+    { "Events",                 tmBzValue, tmBzOpen, "Per event: on / off, its sound, a test", TI_MENU },
+    { "Play a sound",           nullptr,   tmBzOpen, "Choose from the list; Enter plays it", TI_MENU },
+    { "Stop",                   nullptr,   tmBzOpen, "Stop what plays now", TI_ACT },
+};
+static const TmMenu TM_BZ = { "Buzzer", TM_BZ_ITEMS, 9, tmBzInfo, 1000 };
+// The events: one item each, Enter opens it
+static void tmBzEvValue(int i, String& v)
+{
+    BuzzerCfg c = bzCfg();
+    v = String((c.evOn & (1 << i)) ? "on, " : "off, ") + bzPreset(c.preset[i])->name;
+}
+static void tmBzEvOpen(int i) { tmBzEvent = i; tmMenu(&TM_BZ_EVENT); }
+static const TmItem TM_BZ_EV_ITEMS[BZ_EVENTS] = {
+    { "Button press",              tmBzEvValue, tmBzEvOpen, nullptr, TI_MENU },
+    { "Firmware update done",      tmBzEvValue, tmBzEvOpen, "Right before the restart, and when the new firmware is confirmed", TI_MENU },
+    { "Pellet reserve",            tmBzEvValue, tmBzEvOpen, nullptr, TI_MENU },
+    { "Error countdown",           tmBzEvValue, tmBzEvOpen, nullptr, TI_MENU },
+    { "Alarm / stove error",       tmBzEvValue, tmBzEvOpen, nullptr, TI_MENU },
+    { "Firmware update starts",    tmBzEvValue, tmBzEvOpen, nullptr, TI_MENU },
+    { "Firmware update failed",    tmBzEvValue, tmBzEvOpen, nullptr, TI_MENU },
+    { "Start-up",                  tmBzEvValue, tmBzEvOpen, "End of a normal start (not after a crash)", TI_MENU },
+    { "Bluetooth on (update)",     tmBzEvValue, tmBzEvOpen, nullptr, TI_MENU },
+    { "Bluetooth off",             tmBzEvValue, tmBzEvOpen, nullptr, TI_MENU },
+};
+extern const TmMenu TM_BZ_EVENTS = { "Buzzer events", TM_BZ_EV_ITEMS, BZ_EVENTS, nullptr, 0 };
+static void tmBzOneInfo() { tkv("Event", "%s", TM_BZ_EV_ITEMS[tmBzEvent].label); }
+static void tmBzOneValue(int i, String& v)
+{
+    BuzzerCfg c = bzCfg();
+    if (i == 0) v = (c.evOn & (1 << tmBzEvent)) ? "on" : "off";
+    if (i == 1) v = bzPreset(c.preset[tmBzEvent])->name;
+}
+static void tmBzOneOpen(int i)
+{
+    BuzzerCfg c = bzCfg();
+    switch (i) {
+    case 0: c.evOn ^= (1 << tmBzEvent); tmBzSave(c, "Event"); break;
+    case 1: tmSoundsOpen(tmBzEvent); break;
+    case 2: if (tmBzEvent == BZ_COUNTDOWN) bzSend(BZQ_DEMO); else buzzerPlay(c.preset[tmBzEvent]); tmMsgSet(true, "Test."); break;
+    }
+}
+static const TmItem TM_BZ_ONE_ITEMS[] = {
+    { "Sounds",  tmBzOneValue, tmBzOneOpen, "Enter: on / off", TI_TOGGLE },
+    { "Sound",   tmBzOneValue, tmBzOneOpen, "Choose from the list (the current one is marked)", TI_MENU },
+    { "Test",    nullptr,      tmBzOneOpen, "Play it (also with the buzzer off)", TI_ACT },
+};
+extern const TmMenu TM_BZ_EVENT = { "Buzzer event", TM_BZ_ONE_ITEMS, 3, tmBzOneInfo, 0 };
+#endif
+
 static void tmDeviceOpen(int i)
 {
     switch (i) {
@@ -1230,6 +1586,16 @@ static void tmDeviceOpen(int i)
     case 2: tmView(&TM_SYSTEM); break;
     case 3: tmLogMenuOpen(); break;
     case 4: tmConfirmStart("   Restart the controller now? (The stove keeps running.)", tmRestartYes); break;
+#if BOARD_HAS_WS2812
+    case 5: tmMenu(&TM_LEDS); break;
+#else
+    case 5: tmMsgSet(false, "This board has no RGB status LEDs."); break;
+#endif
+#if BOARD_HAS_BUZZER
+    case 6: tmMenu(&TM_BZ); break;
+#else
+    case 6: tmMsgSet(false, "This board has no buzzer."); break;
+#endif
     }
 }
 static void tmDeviceValue(int i, String& v)
@@ -1240,15 +1606,27 @@ static void tmDeviceValue(int i, String& v)
         else if (fwAssetUrl.length() && pc::updateAvailable(BUILD_VERSION, fwLatest.c_str())) v += A_CYN " - " + fwLatest + " available" A_RST;
     }
     if (i == 2) v = "up " + uptimeStr();
+#if BOARD_HAS_WS2812
+    if (i == 5) v = !ledCfg.enabled ? "off" : String(LED_LOOK[ledSysState()].name) + " / " + LED_LOOK[ledStove].name;
+#else
+    if (i == 5) v = "not on this board";
+#endif
+#if BOARD_HAS_BUZZER
+    if (i == 6) v = bzCfg().enabled ? String("on, ") + bzCfg().volume + " %" : String("off");
+#else
+    if (i == 6) v = "not on this board";
+#endif
 }
 static const TmItem TM_DEVICE_ITEMS[] = {
     { "Firmware update",     tmDeviceValue, tmDeviceOpen, "Check GitHub for a newer release and install it", TI_MENU },
-    { "Services",            tmDeviceValue, tmDeviceOpen, "MQTT, HTTPS, Bluetooth, API key, telnet", TI_MENU },
+    { "Services",            tmDeviceValue, tmDeviceOpen, "MQTT, HTTPS, Bluetooth, API key, telnet, Loxone", TI_MENU },
     { "System",              tmDeviceValue, tmDeviceOpen, "Uptime, restarts, memory, stove bus counters", TI_VIEW },
     { "Log levels",          tmDeviceValue, tmDeviceOpen, "How much each module writes to the firmware log", TI_MENU },
     { "Restart controller",  tmDeviceValue, tmDeviceOpen, "Restart the ESP32 (asks for confirmation)", TI_ASK },
+    { "Status LEDs",         tmDeviceValue, tmDeviceOpen, "On / off, brightness, night hours, hardware test (board)", TI_MENU },
+    { "Buzzer",              tmDeviceValue, tmDeviceOpen, "On / off, volume, quiet hours, the sound per event (board)", TI_MENU },
 };
-static const TmMenu TM_DEVICE = { "Device", TM_DEVICE_ITEMS, 5, nullptr, 0 };
+static const TmMenu TM_DEVICE = { "Device", TM_DEVICE_ITEMS, 7, nullptr, 0 };
 
 // ─────────────────────────────────────────────────────────────────────
 // Debug: firmware log, bus debug, raw register access
@@ -1436,7 +1814,7 @@ static const TmItem TM_MAIN_ITEMS[] = {
     { "Pellets",            tmMainValue, tmMainOpen, "Estimate until the low pellet alarm, pellet reserve, refill, calibration", TI_MENU },
     { "Errors and history", tmMainValue, tmMainOpen, "Current error, error memory, event log, last 3 hours", TI_MENU },
     { "Network",            tmMainValue, tmMainOpen, "WiFi, IPv4 / IPv6, hostname, IP settings", TI_MENU },
-    { "Device",             tmMainValue, tmMainOpen, "Firmware update, services, system, log levels, restart", TI_MENU },
+    { "Device",             tmMainValue, tmMainOpen, "Firmware update, services, system, log levels, restart, LEDs, buzzer", TI_MENU },
     { "Debug",              tmMainValue, tmMainOpen, "Firmware log, stove bus frames, raw register read / write", TI_MENU },
     { "Exit",               tmMainValue, tmMainOpen, "Close the session (q)", TI_ACT },
 };
