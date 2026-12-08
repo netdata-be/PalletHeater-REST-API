@@ -346,6 +346,7 @@ void loop()
     // explicitly to keep the REST server responsive.
     if (wifiConnected && wm.server) {
         crumb("http: accepting / reading a request");   // a route handler overwrites it with its request
+        static_cast<WebServerPeek*>(wm.server.get())->dropIdle(HTTP_IDLE_CONN_MS);   // 1 s instead of the library's 5 s
         wm.server->handleClient();
         // back to a short read timeout for the next request (see WebServerPeek::readTimeout)
         static_cast<WebServerPeek*>(wm.server.get())->readTimeout(HTTP_READ_TIMEOUT_S);

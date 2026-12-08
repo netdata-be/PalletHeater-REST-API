@@ -184,13 +184,16 @@ static bool httpStalled = false;
 // that reads slowly (weak WiFi) kept the loop task in it past the task watchdog (core dump
 // 19/11/2026: task_wdt -> abort, loop task in WebServer::sendContent -> WiFiClient::write).
 // Here: send what fits (non-blocking), wait for room in steps of 200 ms while feeding the
-// watchdog, give up after maxStallMs without any progress (10 s through HTTPS, 127.0.0.1).
-static bool httpWriteRaw(const uint8_t* p, size_t n, uint32_t maxStallMs = 3000)
+// watchdog, give up after maxStallMs without any progress (longer through HTTPS, 127.0.0.1:
+// the proxy waits for the browser itself). The web server serves one client at a time, so
+// every second here is a second all other requests wait (08/12/2026: 3 s / 10 s -> 2 s / 5 s).
+static const uint32_t HTTP_SEND_STALL_MS = 2000, HTTP_SEND_STALL_PROXY_MS = 5000;
+static bool httpWriteRaw(const uint8_t* p, size_t n, uint32_t maxStallMs = HTTP_SEND_STALL_MS)
 {
     WiFiClient c = wm.server->client();
     int fd = c.fd();
     if (fd < 0) return false;
-    if (c.remoteIP() == IPAddress(127, 0, 0, 1) && maxStallMs < 10000) maxStallMs = 10000;
+    if (c.remoteIP() == IPAddress(127, 0, 0, 1) && maxStallMs < HTTP_SEND_STALL_PROXY_MS) maxStallMs = HTTP_SEND_STALL_PROXY_MS;
     uint32_t last = millis();
     while (n) {
         int r = send(fd, p, n, MSG_DONTWAIT);
@@ -215,7 +218,17 @@ struct WebServerPeek : public WebServer {
     // only partly kept the loop task 10 s in _parseRequest, the task watchdog limit (core dump
     // 23/11/2026, GitHub install at 80 %, free heap 10 - 20 KB during the TLS download).
     void readTimeout(uint32_t s) { _currentClient.setTimeout(s); }
+    // A connection that sends no request: the library keeps it HTTP_MAX_DATA_WAIT (5 s, fixed
+    // in the library) and accepts nobody else meanwhile. Browsers open such spare connections
+    // ahead of time; after idleMs it is closed so the next client gets its turn.
+    bool dropIdle(uint32_t idleMs) {
+        if (_currentStatus != HC_WAIT_READ || millis() - _statusChange <= idleMs || _currentClient.available()) return false;
+        _currentClient.stop();
+        _currentStatus = HC_NONE;
+        return true;
+    }
 };
+static const uint32_t HTTP_IDLE_CONN_MS = 1000;   // connected, no request yet: closed after this
 static const uint32_t HTTP_READ_TIMEOUT_S = 2;   // a request line that takes longer is dropped
 static bool httpChunked() { return static_cast<WebServerPeek*>(wm.server.get())->chunked(); }
 
@@ -225,8 +238,8 @@ static void httpStall()
     if (httpAnswerTooLong())
         LOGW("http", "%s: answer took longer than %lu s - stopped", wm.server->uri().c_str(), HTTP_ANSWER_MAX_MS / 1000);
     else
-        LOGW("http", "%s: the client took no data for %d s - answer stopped", wm.server->uri().c_str(),
-             wm.server->client().remoteIP() == IPAddress(127, 0, 0, 1) ? 10 : 3);
+        LOGW("http", "%s: the client took no data for %lu s - answer stopped", wm.server->uri().c_str(),
+             (wm.server->client().remoteIP() == IPAddress(127, 0, 0, 1) ? HTTP_SEND_STALL_PROXY_MS : HTTP_SEND_STALL_MS) / 1000);
     wm.server->client().stop();
 }
 // Part of a chunked answer (after setContentLength(CONTENT_LENGTH_UNKNOWN)); clears out
