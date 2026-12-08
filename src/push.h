@@ -366,11 +366,16 @@ static void pushLoop()
     bool data = lastFastStatesAt && stoveState != UNKNOWN;
     bool cond[PE_COUNT] = {};
     cond[PE_LINK]        = lastFastStatesAt && linkDown;
-    cond[PE_ERROR]       = data && (stoveState >= ALARM || confirmedCurrentError > 0);
+    // An error that comes up while the stove is off (state 0) is only a warning: it can be started
+    // again (08/12/2026: E1 sent again after every restart, the stove off). One that came while it
+    // ran stays until it clears.
+    static bool errWas = false;
+    cond[PE_ERROR]       = data && (stoveState >= ALARM || (confirmedCurrentError > 0 && (stoveState != 0 || errWas)));
+    if (data) errWas = cond[PE_ERROR];
     cond[PE_PELLETS_OUT] = data && lastSlowStatesAt && pelletsEmptyOff();
     cond[PE_REMOTE]      = data && remoteSensorNotUsed();
     cond[PE_PELLETS_LOW] = data && !cond[PE_PELLETS_OUT] && ((pc::reserveSensorLow(cachedPelletSensor) && !pc::reserveRefilling(cachedPelletSensor)) || cachedLowPallet);
-    cond[PE_COUNTDOWN]   = data && cachedCurrentError > 0 && !confirmedCurrentError && stoveState < ALARM;
+    cond[PE_COUNTDOWN]   = data && cachedCurrentError > 0 && !confirmedCurrentError && stoveState < ALARM && stoveState != 0;   // off: no countdown
     static const uint16_t HOLD_S[PE_COUNT] = { 5, 10, 120, 60, 30, 5, 0 };
     // the first 3 minutes: what is already there counts as known (only the critical ones are sent)
     if (!primed && now - startAt > 180000UL) primed = true;

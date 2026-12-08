@@ -1024,6 +1024,7 @@ const I18N = {
     aAlarm:"Alarm: {0}", aAlarmSub:"Check the stove display and the error memory.", aNoAnswer:"The stove does not answer on the serial bus",
     aError:"Active error {0}", aPending:"{0}: the stove acts in {1} s", aPendingSub:"{0}. If it does not clear in time, the stove switches off (alarm). E1 = hopper lid open: close the lid.", aLow:"Pellet level is low", aLowSub:"Refill the pellet hopper.", aLowMin:"Refill the pellet hopper: about {0} min until the pellet reserve alarm.", aLowOff:"Pellets used up: the stove switches off in about {0} min (PELLET RESERVE on the remote). Refill the hopper.", pelOffIn:"off in {0} min", lowOff:"empty · off in {0} min", pelMinLeft:"{0} min to the alarm", lowSoon:"low · {0} min", aStale:"Stove data is {0} s old", aStaleSub:"The controller cannot read the stove at the moment.",
     aOffline:"The controller is not reachable", aOfflineSub:"Check WiFi or wait for a restart to finish.",
+    aErrorOff:"Stove off after error {0}", aErrorOffSub:"{0}. The stove stopped because of this error and is off now: solve the cause, then you can start it again.",
     flameN:"Flame power {0}", fanOff:"Room fan off", fanN:"Room fan {0}", spN:"Set point {0}", esOn:"Energy saving on", esOff:"Energy saving off", esUpd:"Energy saving updated",
     cqN:"Combustion quality {0}", pqN:"Pellet quality {0}", beepOn:"Beep enabled", beepOff:"Beep disabled", synced:"Stove clock synced", off:"Off",
     tTime:"Time", stateLines:"Stove state", histNothing:"Select at least one series above.",
@@ -1234,6 +1235,7 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     aAlarm:"Alarm: {0}", aAlarmSub:"Kijk op het display van de kachel en in het foutgeheugen.", aNoAnswer:"De kachel antwoordt niet op de seriële bus",
     aError:"Actieve fout {0}", aPending:"{0}: de kachel grijpt in over {1} s", aPendingSub:"{0}. Verdwijnt de fout niet op tijd, dan schakelt de kachel uit (alarm). E1 = deksel van de bak open: sluit het deksel.", aLow:"Pelletniveau is laag", aLowSub:"Vul de pellettank bij.", aLowMin:"Vul de pellettank bij: nog ongeveer {0} min tot het pelletreserve-alarm.", aLowOff:"Pellets op: de kachel schakelt uit over ongeveer {0} min (PELLET RESERVE op de afstandsbediening). Vul de pellettank bij.", pelOffIn:"uit over {0} min", lowOff:"leeg · uit over {0} min", pelMinLeft:"nog {0} min tot het alarm", lowSoon:"laag · {0} min", aStale:"Gegevens van de kachel zijn {0} s oud", aStaleSub:"De controller kan de kachel momenteel niet uitlezen.",
     aOffline:"De controller is niet bereikbaar", aOfflineSub:"Controleer de WiFi of wacht tot een herstart klaar is.",
+    aErrorOff:"Kachel uit na fout {0}", aErrorOffSub:"{0}. De kachel is door deze fout gestopt en staat nu uit: los de oorzaak op, daarna kan je ze gewoon opnieuw starten.",
     flameN:"Vlamvermogen {0}", fanOff:"Ventilator uit", fanN:"Ventilator {0}", spN:"Gewenste temp. {0}", esOn:"Energy saving aan", esOff:"Energy saving uit", esUpd:"Energy saving aangepast",
     cqN:"Verbrandingskwaliteit {0}", pqN:"Pelletkwaliteit {0}", beepOn:"Zoemer aan", beepOff:"Zoemer uit", synced:"Kachelklok gelijkgezet", off:"Uit",
     tTime:"Tijd", stateLines:"Toestand kachel", histNothing:"Kies hierboven minstens één reeks.",
@@ -3083,9 +3085,12 @@ function renderAlerts() {
   // error the stove reports right now, with its countdown to the alarm (RAM 0x30); in the
   // transitional states short pre-warnings occur (E1 at the start-up check, E12 at cleaning)
   const pe = state.pendingError, peShown = pe && pe.secondsLeft != null && ![8, 9, 10].includes(code);
+  // stove off (currentError.stoveOff): the error is why it stopped, it can be started again - a warning
   if (state.currentError && state.currentError.source !== "controller" && !(peShown && state.currentError.id === pe.id))
-    add("critical", t("aError", state.currentError.error),   // LINK: already the "no answer" alert
-      errDesc(state.currentError) + (I18N.en["eh_" + state.currentError.id] ? " — " + t("eh_" + state.currentError.id) : ""));
+    add(state.currentError.stoveOff ? "warning" : "critical",   // LINK: already the "no answer" alert
+      t(state.currentError.stoveOff ? "aErrorOff" : "aError", state.currentError.error),
+      (state.currentError.stoveOff ? t("aErrorOffSub", errDesc(state.currentError)) : errDesc(state.currentError))
+        + (I18N.en["eh_" + state.currentError.id] ? " — " + t("eh_" + state.currentError.id) : ""));
   if (peShown) add([1, 2, 3, 5, 6].includes(code) ? "warning" : "critical", t("aPending", pe.error, pe.secondsLeft), t("aPendingSub", errDesc(pe)));
   // pellets: the level sensor (RAM 0xA4 = 5) starts a countdown (RAM 0x89, ~1 per minute) to the reserve alarm
   const pr = state.pelletReserve || {};

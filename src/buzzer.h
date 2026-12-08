@@ -208,8 +208,13 @@ static void buzzerTask(void*)
             if (err > 0) { if (!errSince) errSince = now; } else errSince = 0;
             if (cachedErrorCountdown != cdVal) { cdVal = cachedErrorCountdown; cdAt = now; }
             int left = err > 0 ? pc::countdownLeft(cdVal, now - cdAt, 5000) : -1;
-            bool countdown = err > 0 && now - errSince >= 5000 && left > 0 && !pc::alarmState(stoveState) && stoveState != 1;
-            bool alarm = data && (pc::alarmState(stoveState) || (confirmedCurrentError > 0 && !countdown) || pelletsEmptyOff());
+            // Stove off (state 0): the error is only why it stopped, it can be started again - a
+            // warning, no sound (08/12/2026: E1 after a refill, the stove off, the alarm kept
+            // sounding and RAM 0x30 still read 55 s, a countdown that does not run).
+            bool off = stoveState == 0;
+            bool countdown = err > 0 && now - errSince >= 5000 && left > 0 && !pc::alarmState(stoveState) && stoveState != 1 && !off;
+            bool errAlarm = confirmedCurrentError > 0 && !countdown && !off;
+            bool alarm = data && (pc::alarmState(stoveState) || errAlarm || pelletsEmptyOff());
             if (!countdown && !alarm) bzMuted = false;
             bzErrorOn = !bzMuted && ((alarm && bzAllowed(c, BZ_ALARM, quiet)) || (countdown && bzAllowed(c, BZ_COUNTDOWN, quiet)));
             if (demoUntil && (int32_t)(now - demoUntil) >= 0) demoUntil = 0;

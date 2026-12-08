@@ -129,8 +129,8 @@ inline int pelletsLow(int sensor, int counter)
 // for ~45 s during the start-up check (state 1, 17/11/2026). An error only counts
 // once it stayed confirmMs (stable states), or confirmTransitionalMs while the stove
 // is in a transitional phase (start-up, pellet loading, ignition, brazier cleaning,
-// shut-down), or at once in an alarm state (8, 9, 10). A cleared error is reported
-// right away.
+// shut-down), or at once in an alarm state (8, 9, 10) and while the stove is off (0: it
+// counts nothing down, the error is why it stopped). A cleared error is reported right away.
 inline bool transitionalState(int s) { return s == 1 || s == 2 || s == 3 || s == 5 || s == 6; }
 inline bool alarmState(int s) { return s == 8 || s == 9 || s == 10; }
 // countdownS: the stove's own countdown to acting on the error (RAM 0x30), -1 = unknown. While it
@@ -151,7 +151,7 @@ struct ErrorConfirm
         uint32_t need = transitionalState(stoveState) && confirmTransitionalMs > confirmMs ? confirmTransitionalMs : confirmMs;
         if (countdownMax > 0 && (uint32_t)countdownMax * 1000 + 5000 > need) need = (uint32_t)countdownMax * 1000 + 5000;
         if (raw == 0) confirmed = 0;
-        else if (alarmState(stoveState) || (uint32_t)(nowMs - since) >= need) confirmed = raw;
+        else if (alarmState(stoveState) || stoveState == 0 || (uint32_t)(nowMs - since) >= need) confirmed = raw;
         return confirmed;
     }
 };

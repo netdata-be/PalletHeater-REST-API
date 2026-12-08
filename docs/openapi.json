@@ -6375,6 +6375,10 @@
           },
           "desc": {
             "type": "string"
+          },
+          "stoveOff": {
+            "type": "boolean",
+            "description": "Stove error while the stove is off (state 0): the reason it stopped, it can be started again (a warning; no buzzer, no push for an error that comes up while off)"
           }
         }
       },
@@ -7048,7 +7052,8 @@
               },
               "secondsLeft": {
                 "type": "integer",
-                "nullable": true
+                "nullable": true,
+                "description": "Seconds until the stove acts on it; null while the stove is off (state 0): RAM 0x30 keeps its last value then but does not count"
               }
             }
           },

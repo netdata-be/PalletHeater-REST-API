@@ -355,10 +355,17 @@ static bool gError()
     static uint32_t errSince = 0;
     if (cachedCurrentError > 0) readKeep(cachedErrorCountdown, ram, 0x30);   // countdown to the alarm
     else cachedErrorCountdown = -1;
+    // stove off (state 0): RAM 0x30 keeps its last value (55 s) but does not count - nothing to
+    // act on, the error is only why it stopped; no countdown for the API, Loxone, telnet, buzzer
+    if (stoveState == 0) cachedErrorCountdown = -1;
     if (cachedCurrentError > 0 && prevErr == 0) {
         errSince = millis();
-        LOGW("stove", "stove reports %s (%s): it acts on it in %d s unless it clears (RAM 0x30)",
-             pc::errorCode(cachedCurrentError), pc::errorDesc(cachedCurrentError), cachedErrorCountdown);
+        if (cachedErrorCountdown < 0)
+            LOGW("stove", "stove reports %s (%s) while it is off: no countdown, it can be started again",
+                 pc::errorCode(cachedCurrentError), pc::errorDesc(cachedCurrentError));
+        else
+            LOGW("stove", "stove reports %s (%s): it acts on it in %d s unless it clears (RAM 0x30)",
+                 pc::errorCode(cachedCurrentError), pc::errorDesc(cachedCurrentError), cachedErrorCountdown);
         planDueRare("error memory");
     } else if (cachedCurrentError == 0 && prevErr > 0) {
         LOGI("stove", "%s cleared after %lu s", pc::errorCode(prevErr), (unsigned long)((millis() - errSince) / 1000));

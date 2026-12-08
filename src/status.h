@@ -80,6 +80,8 @@ void getStatus()
         ce["error"]  = getErrorCode(confirmedCurrentError);
         ce["desc"]   = getErrorDesc(confirmedCurrentError);
         ce["source"] = "stove";
+        // the stove is off: the error is why it stopped, it can be started again (a warning)
+        ce["stoveOff"] = stoveState == 0;
     }
     // Error the stove reports right now (RAM 0x33, also before it counts as currentError)
     // with the seconds until the stove acts on it (RAM 0x30), e.g. E1 hopper lid open
@@ -88,7 +90,7 @@ void getStatus()
         pe["id"]    = cachedCurrentError;
         pe["error"] = getErrorCode(cachedCurrentError);
         pe["desc"]  = getErrorDesc(cachedCurrentError);
-        if (cachedErrorCountdown >= 0) pe["secondsLeft"] = cachedErrorCountdown; else pe["secondsLeft"] = nullptr;
+        if (cachedErrorCountdown >= 0) pe["secondsLeft"] = cachedErrorCountdown; else pe["secondsLeft"] = nullptr;   // -1 while off (stoveCache.h)
     } else json["pendingError"] = nullptr;
 
     JsonObject obj_energysaving = json.createNestedObject("energySaving");

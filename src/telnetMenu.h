@@ -35,12 +35,19 @@ static void tmAlerts()
     if (lastFastStatesAt && (stove.linkDown || stoveState == UNKNOWN)) {
         tpl(A_RED " ! No answer from the stove (serial link down)" A_RST);
     } else {
-        if (confirmedCurrentError) tpf(A_RED " ! Error %s: %s" A_RST A_EOL, pc::errorCode(confirmedCurrentError), pc::errorDesc(confirmedCurrentError));
+        // stove off: the error is why it stopped, it can be started again - a warning (yellow)
+        // two short lines (the description alone is ~80 characters): what it means, then the description
+        if (confirmedCurrentError && stoveState == OFF)
+            tpf(A_YEL " ! Stove off after error %s - solve the cause, then start it again" A_RST A_EOL
+                A_DIM "   %s" A_RST A_EOL, pc::errorCode(confirmedCurrentError), pc::errorDesc(confirmedCurrentError));
+        else if (confirmedCurrentError)
+            tpf(A_RED " ! Error %s" A_RST A_EOL A_DIM "   %s" A_RST A_EOL, pc::errorCode(confirmedCurrentError), pc::errorDesc(confirmedCurrentError));
         else if (lastSlowStatesAt && pelletsEmptyOff() && !pc::reserveRefilling(cachedPelletSensor)) tpl(A_RED " ! PELLETS: pellets used up, the stove switched itself off - refill the hopper" A_RST);
         if (cachedCurrentError > 0 && cachedCurrentError != confirmedCurrentError) {
-            tpf(A_YEL " ! Stove reports %s (%s)", pc::errorCode(cachedCurrentError), pc::errorDesc(cachedCurrentError));
+            tpf(A_YEL " ! Stove reports %s", pc::errorCode(cachedCurrentError));
             if (cachedErrorCountdown >= 0) tpf(" - acts in %d s", cachedErrorCountdown);
-            tpl(A_RST);
+            else if (stoveState == OFF) tp(" - the stove is off");
+            tpf(A_RST A_EOL A_DIM "   %s" A_RST A_EOL, pc::errorDesc(cachedCurrentError));
         }
         if (lastSlowStatesAt && pc::reserveRefilling(cachedPelletSensor)) {
             tpf(A_GRN " Pellets refilled: the stove confirms them (level sensor 0xA4 = %d, about %d s)%s" A_RST A_EOL,
@@ -92,12 +99,19 @@ static void tmHeader()
 static void tmErrorLines()
 {
     if (stoveState == UNKNOWN && lastFastStatesAt) tkv("Error", "LINK - no answer from the stove (serial link down)");
-    else if (confirmedCurrentError) tkv("Error", "%s - %s (stove)", pc::errorCode(confirmedCurrentError), pc::errorDesc(confirmedCurrentError));
+    else if (confirmedCurrentError) {
+        // code and meaning on one line, the stove's description (~80 characters) on its own
+        tkv("Error", "%s - %s", pc::errorCode(confirmedCurrentError),
+            stoveState == OFF ? "the stove is off after this error, it can be started again" : "active");
+        tkv("", "%s", pc::errorDesc(confirmedCurrentError));
+    }
     else if (lastSlowStatesAt && pelletsEmptyOff()) tkv("Error", "PELLETS - pellets used up, switched off by the stove (controller)");
     else tkv("Error", "none");
-    if (stoveState != UNKNOWN && cachedCurrentError > 0) {
-        String cd = cachedErrorCountdown >= 0 ? String(", the stove acts in ") + cachedErrorCountdown + " s" : String("");
-        tkv("Reported now", "%s - %s%s", pc::errorCode(cachedCurrentError), pc::errorDesc(cachedCurrentError), cd.c_str());
+    // what the stove reports now: only when it differs from the error above (or still counts down)
+    if (stoveState != UNKNOWN && cachedCurrentError > 0 && (cachedCurrentError != confirmedCurrentError || cachedErrorCountdown >= 0)) {
+        tkv("Reported now", "%s%s", pc::errorCode(cachedCurrentError),
+            cachedErrorCountdown >= 0 ? (String(" - the stove acts in ") + cachedErrorCountdown + " s").c_str() : "");
+        if (cachedCurrentError != confirmedCurrentError) tkv("", "%s", pc::errorDesc(cachedCurrentError));
     }
 }
 

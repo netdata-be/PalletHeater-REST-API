@@ -188,6 +188,14 @@ static void test_error_confirm_alarm_state_immediate()
     pc::ErrorConfirm ec;
     TEST_ASSERT_EQUAL_INT(4, ec.update(4, 9, 1000, 30000));   // E9 with "ignition failure" state
 }
+static void test_error_confirm_stove_off_immediate()
+{
+    // stove off (state 0): nothing counts down, the error is why it stopped - at once
+    // (08/12/2026: E1 after a restart of the controller only shown after 30 s)
+    pc::ErrorConfirm ec;
+    TEST_ASSERT_EQUAL_INT(32, ec.update(32, 0, 1000, 30000, 180000, -1));
+    TEST_ASSERT_EQUAL_INT(0,  ec.update(0, 0, 2000, 30000, 180000, -1));   // cleared at once
+}
 
 // ── Quality labels ──────────────────────────────────────────────────────────
 static void test_combustion_quality()
@@ -854,6 +862,7 @@ int main(int, char**)
     RUN_TEST(test_error_confirm_startup_check);
     RUN_TEST(test_error_confirm_after_transition);
     RUN_TEST(test_error_confirm_alarm_state_immediate);
+    RUN_TEST(test_error_confirm_stove_off_immediate);
     RUN_TEST(test_error_confirm_waits_for_countdown);
     RUN_TEST(test_reserve_step_meter);
     RUN_TEST(test_combustion_quality);
