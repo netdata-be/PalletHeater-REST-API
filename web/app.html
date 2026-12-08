@@ -1025,6 +1025,7 @@ const I18N = {
     aError:"Active error {0}", aPending:"{0}: the stove acts in {1} s", aPendingSub:"{0}. If it does not clear in time, the stove switches off (alarm). E1 = hopper lid open: close the lid.", aLow:"Pellet level is low", aLowSub:"Refill the pellet hopper.", aLowMin:"Refill the pellet hopper: about {0} min until the pellet reserve alarm.", aLowOff:"Pellets used up: the stove switches off in about {0} min (PELLET RESERVE on the remote). Refill the hopper.", pelOffIn:"off in {0} min", lowOff:"empty · off in {0} min", pelMinLeft:"{0} min to the alarm", lowSoon:"low · {0} min", aStale:"Stove data is {0} s old", aStaleSub:"The controller cannot read the stove at the moment.",
     aOffline:"The controller is not reachable", aOfflineSub:"Check WiFi or wait for a restart to finish.",
     aErrorOff:"Stove off after error {0}", aErrorOffSub:"{0}. The stove stopped because of this error and is off now: solve the cause, then you can start it again.",
+    aBuzzer:"The buzzer sounds for an error", aBuzzerSub:"Mute it: it stays silent until this error clears, also after a restart.", aBuzzerMute:"Mute", aBuzzerMuted:"Buzzer muted",
     flameN:"Flame power {0}", fanOff:"Room fan off", fanN:"Room fan {0}", spN:"Set point {0}", esOn:"Energy saving on", esOff:"Energy saving off", esUpd:"Energy saving updated",
     cqN:"Combustion quality {0}", pqN:"Pellet quality {0}", beepOn:"Beep enabled", beepOff:"Beep disabled", synced:"Stove clock synced", off:"Off",
     tTime:"Time", stateLines:"Stove state", histNothing:"Select at least one series above.",
@@ -1236,6 +1237,7 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     aError:"Actieve fout {0}", aPending:"{0}: de kachel grijpt in over {1} s", aPendingSub:"{0}. Verdwijnt de fout niet op tijd, dan schakelt de kachel uit (alarm). E1 = deksel van de bak open: sluit het deksel.", aLow:"Pelletniveau is laag", aLowSub:"Vul de pellettank bij.", aLowMin:"Vul de pellettank bij: nog ongeveer {0} min tot het pelletreserve-alarm.", aLowOff:"Pellets op: de kachel schakelt uit over ongeveer {0} min (PELLET RESERVE op de afstandsbediening). Vul de pellettank bij.", pelOffIn:"uit over {0} min", lowOff:"leeg · uit over {0} min", pelMinLeft:"nog {0} min tot het alarm", lowSoon:"laag · {0} min", aStale:"Gegevens van de kachel zijn {0} s oud", aStaleSub:"De controller kan de kachel momenteel niet uitlezen.",
     aOffline:"De controller is niet bereikbaar", aOfflineSub:"Controleer de WiFi of wacht tot een herstart klaar is.",
     aErrorOff:"Kachel uit na fout {0}", aErrorOffSub:"{0}. De kachel is door deze fout gestopt en staat nu uit: los de oorzaak op, daarna kan je ze gewoon opnieuw starten.",
+    aBuzzer:"De buzzer piept voor een fout", aBuzzerSub:"Zet hem stil: hij blijft stil tot deze fout verdwenen is, ook na een herstart.", aBuzzerMute:"Stil", aBuzzerMuted:"Buzzer stilgezet",
     flameN:"Vlamvermogen {0}", fanOff:"Ventilator uit", fanN:"Ventilator {0}", spN:"Gewenste temp. {0}", esOn:"Energy saving aan", esOff:"Energy saving uit", esUpd:"Energy saving aangepast",
     cqN:"Verbrandingskwaliteit {0}", pqN:"Pelletkwaliteit {0}", beepOn:"Zoemer aan", beepOff:"Zoemer uit", synced:"Kachelklok gelijkgezet", off:"Uit",
     tTime:"Tijd", stateLines:"Toestand kachel", histNothing:"Kies hierboven minstens één reeks.",
@@ -3076,6 +3078,7 @@ function renderAlerts() {
     a.append(el("span", "ic", level === "critical" ? "⛔" : level === "ok" ? "✓" : "⚠"));
     const tx = el("div", "", title); if (sub) tx.appendChild(el("small", "", sub));
     a.appendChild(tx); host.appendChild(a);
+    return a;
   };
   if (offline) { add("critical", t("aOffline"), t("aOfflineSub")); return; }
   if (!state) return;
@@ -3111,6 +3114,18 @@ function renderAlerts() {
   }
   const age = state.dataAge ? state.dataAge.fastSeconds : null;
   if (age !== null && age !== undefined && age > 30) add("warning", t("aStale", age), t("aStaleSub"));
+  // the board's buzzer sounds for an error / countdown: mute it (until the error clears, also after a restart)
+  if (state.buzzer && state.buzzer.sounding) {
+    const a = add("warning", t("aBuzzer"), t("aBuzzerSub"));
+    const b = el("button", "mini", t("aBuzzerMute"));
+    b.style.marginLeft = "auto"; b.style.flex = "none";
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await write(t("aBuzzerMuted"), "POST", "/api/buzzer", { stop: 1 }); state.buzzer.sounding = false; renderAlerts(); }
+      catch (_) { b.disabled = false; }
+    };
+    a.appendChild(b);
+  }
 }
 
 // ---------- main render ----------

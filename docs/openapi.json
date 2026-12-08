@@ -7071,6 +7071,20 @@
                 }
               }
             }
+          },
+          "buzzer": {
+            "type": "object",
+            "description": "OpenPelletBridge board only: the buzzer for errors. A mute (POST /api/buzzer stop=1) is kept for that error, also after a restart, until it clears.",
+            "properties": {
+              "sounding": {
+                "type": "boolean",
+                "description": "An error countdown / alarm sounds now (the web app shows a mute button)"
+              },
+              "muted": {
+                "type": "boolean",
+                "description": "The current error was muted"
+              }
+            }
           }
         }
       },

@@ -57,6 +57,17 @@ enum { BZQ_PLAY, BZQ_STOP, BZQ_EVENT, BZQ_DEMO, BZQ_UPDATE };
 struct BzReq { uint8_t kind; int8_t arg; };
 static const char* volatile bzPlaying = nullptr;   // name of the preset that plays now
 static volatile bool bzMuted = false;              // the error that sounds now was muted
+// What was muted, kept in NVS ("buzzer"/"mute") so a restart does not sound it again:
+// the stove error id (> 0), -2 pellets used up, 1000 + state for an alarm state; 0 = nothing
+static int bzMuteKey = 0;
+static void bzMuteSave(int key)
+{
+    if (key == bzMuteKey) return;
+    bzMuteKey = key;
+    Preferences p; p.begin("buzzer", false);
+    if (key) p.putInt("mute", key); else p.remove("mute");
+    p.end();
+}
 static volatile bool bzErrorOn = false;            // countdown or alarm sounds (not muted)
 static volatile bool buzzerSounding = false;       // tone on now (F1: USB current budget with the LEDs)
 static String bzMqttPreset = "beep";               // MQTT select (buzzer_preset)
@@ -81,6 +92,8 @@ static void buzzerLoad()
     c.quietFrom   = p.getUShort("qFrom", c.quietFrom);
     c.quietTo     = p.getUShort("qTo", c.quietTo);
     c.quietAlarms = p.getBool("qAlarm", true);
+    bzMuteKey     = p.getInt("mute", 0);
+    bzMuted       = bzMuteKey != 0;   // until the stove is read: then kept only for the same error
     for (int e = 0; e < BZ_EVENTS; e++) {   // by name: survives a change of the preset table
         char k[4] = { 'p', (char)('0' + e), 0 };
         int i = pc::beepPresetIndex(p.getString(k, BZ_EVENT_DEFAULT[e]).c_str());
@@ -171,14 +184,17 @@ static void buzzerTask(void*)
     bool trial = otaTrial;                 // a new firmware on trial: success once it is confirmed
     bool lowWas = false, quiet = false;
     uint32_t lastWatch = 0, lastQuiet = 0, errSince = 0, cdAt = 0, cdNext = 0, demoUntil = 0;
-    int cdVal = -1;
+    int cdVal = -1, soundKey = 0;   // soundKey: what the countdown / alarm sounds for (see bzMuteKey)
     for (;;) {
         BzReq r;
         if (xQueueReceive(bzQueue, &r, pdMS_TO_TICKS(pl.active() ? 4 : 50)) == pdTRUE) {
             uint32_t now = millis();
             BuzzerCfg c = bzCfg();
             if (r.kind == BZQ_STOP) {
-                if (bzErrorOn) { bzMuted = true; bzErrorOn = false; LOGI("sys", "buzzer: error muted until it clears"); }
+                if (bzErrorOn) {
+                    bzMuted = true; bzErrorOn = false; bzMuteSave(soundKey);
+                    LOGI("sys", "buzzer: error muted until it clears (also after a restart)");
+                }
                 pl.stop(); demoUntil = 0;
             } else if (r.kind == BZQ_PLAY) {
                 const pc::BeepPreset* p = bzPreset(r.arg);
@@ -215,7 +231,15 @@ static void buzzerTask(void*)
             bool countdown = err > 0 && now - errSince >= 5000 && left > 0 && !pc::alarmState(stoveState) && stoveState != 1 && !off;
             bool errAlarm = confirmedCurrentError > 0 && !countdown && !off;
             bool alarm = data && (pc::alarmState(stoveState) || errAlarm || pelletsEmptyOff());
-            if (!countdown && !alarm) bzMuted = false;
+            if (data) {
+                soundKey = !countdown && !alarm ? 0
+                         : pc::alarmState(stoveState) ? 1000 + stoveState
+                         : errAlarm ? confirmedCurrentError
+                         : countdown ? err : -2;
+                // muted earlier (also before a restart): only for the same error, cleared once it is gone
+                if (bzMuteKey && soundKey != bzMuteKey) bzMuteSave(0);
+                bzMuted = bzMuteKey != 0;
+            }
             bzErrorOn = !bzMuted && ((alarm && bzAllowed(c, BZ_ALARM, quiet)) || (countdown && bzAllowed(c, BZ_COUNTDOWN, quiet)));
             if (demoUntil && (int32_t)(now - demoUntil) >= 0) demoUntil = 0;
             if (demoUntil) left = (int)((demoUntil - now + 999) / 1000);

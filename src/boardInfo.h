@@ -84,6 +84,12 @@ static void boardStateJson(JsonObject root, JsonObject ctrl)
     if (since) p["since"] = since; else p["since"] = nullptr;
     p["switchovers"] = powerSwitches;
 #endif
+#if BOARD_HAS_BUZZER
+    // an error / countdown sounds now: the web app shows a mute button (POST /api/buzzer stop=1)
+    JsonObject bz = root.createNestedObject("buzzer");
+    bz["sounding"] = (bool)bzErrorOn;
+    bz["muted"]    = (bool)bzMuted;
+#endif
 }
 
 static void boardWarnings(JsonArray w)
