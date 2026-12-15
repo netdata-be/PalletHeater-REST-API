@@ -590,6 +590,7 @@ static void planConnect()   // (re)connect: read everything once
 static volatile uint32_t planGiveWays = 0;
 static void planBeforeTx()
 {
+    esp_task_wdt_reset();   // every register: a long group is no hang (no effect in a task that is not watched)
     if (!busWaiters || !stoveMutex || xTaskGetCurrentTaskHandle() != stoveReaderTask) return;
     int depth = 0;   // the lock is recursive (getStoveDateTime takes it again): give every level
     while (depth < 8 && xSemaphoreGetMutexHolder(stoveMutex) == stoveReaderTask) { xSemaphoreGiveRecursive(stoveMutex); depth++; }
@@ -765,9 +766,14 @@ static void sensorTask(void* pvParameters)
     static uint32_t lastProbe = 0, downSince = 0;
     static bool wasDown = false;
     planWindowMs = millis();
+    // Task watchdog (WDT_TIMEOUT, as the loop task): a sensor task that hangs - while holding the bus
+    // lock every command would get 503 for good - restarts the controller (reason in liveLog.h).
+    // Reset every round and before every register (planBeforeTx); waiting for the lock resets it too.
+    if (esp_task_wdt_add(NULL) != ESP_OK) LOGW("sys", "sensor task: not watched by the task watchdog");
     planLoadSettings();
     for (;;)
     {
+        esp_task_wdt_reset();
         unsigned long now = millis();
         if (otaActive)                       // firmware update running: stay off the bus and the CPU
         {
