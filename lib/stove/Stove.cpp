@@ -2,8 +2,30 @@
 
 #define SERIAL_MODE SERIAL_8N2 // 8 data bits, parity none, 2 stop bits
 
-// Shared debug buffer — defined in constants.h, accessed via extern
-extern String stoveDebugBuffer;
+// Bus debug buffer: written by whoever holds the bus (sensor task, loop), read and cleared by the
+// telnet menu (loop task) - always under dbgMutex (a reallocation while another task reads it
+// corrupted the heap). Only through Stove::debugText() / debugClear().
+static String stoveDebugBuffer;
+static SemaphoreHandle_t dbgMutex = nullptr;
+static portMUX_TYPE dbgInitMux = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t dbgLock()
+{
+    if (!dbgMutex) {   // created on first use (also before the scheduler runs)
+        SemaphoreHandle_t m = xSemaphoreCreateMutex();
+        portENTER_CRITICAL(&dbgInitMux);
+        if (!dbgMutex) { dbgMutex = m; m = nullptr; }
+        portEXIT_CRITICAL(&dbgInitMux);
+        if (m) vSemaphoreDelete(m);
+    }
+    return dbgMutex;
+}
+struct DbgGuard {
+    SemaphoreHandle_t m;
+    DbgGuard() : m(dbgLock()) { if (m) xSemaphoreTake(m, portMAX_DELAY); }
+    ~DbgGuard() { if (m) xSemaphoreGive(m); }
+};
+String Stove::debugText() { DbgGuard g; return stoveDebugBuffer; }
+void   Stove::debugClear() { DbgGuard g; stoveDebugBuffer = ""; }
 
 static void appendDebugLog(const String& line)
 {
@@ -15,6 +37,7 @@ static void appendDebugLog(const String& line)
     // exhausted the move of a failed String crashed the SensorTask (30/11/2026).
     static const unsigned CAP = 3000;
     if (stoveDebugBuffer.length() + line.length() + 1 > CAP) {
+    DbgGuard g;
         int cut = stoveDebugBuffer.indexOf('\n', stoveDebugBuffer.length() > 2000 ? stoveDebugBuffer.length() - 2000 : 0);
         if (cut >= 0) stoveDebugBuffer.remove(0, cut + 1); else stoveDebugBuffer.remove(0);
     }

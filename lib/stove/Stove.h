@@ -63,6 +63,10 @@ class Stove
     volatile uint32_t skipped = 0;        // reads / writes refused because the link was down
     static const uint8_t LINK_DOWN_AFTER = 2;
     void setDebug(bool enabled);
+    // the bus debug lines (~3 KB), shared between the task that talks to the stove and readers
+    // (telnet): a copy under a mutex, never the String itself
+    static String debugText();
+    static void   debugClear();
     bool isDebugEnabled() const;
 
     // Diagnostics (exposed on /metrics)

@@ -1684,7 +1684,8 @@ static const TmView TM_LOG = { "Firmware log (follows new lines)", tmLogTick, 30
 
 static void tmDebugTextOf(String& out)   // the bus debug buffer, collected by the Stove library
 {
-    out = stoveDebugBuffer.length() ? stoveDebugBuffer : String("(empty - switch the bus frame debug on, or do a raw read)\n");
+    out = Stove::debugText();
+    if (!out.length()) out = "(empty - switch the bus frame debug on, or do a raw read)\n";
 }
 
 static uint8_t tmRaw[12];   // raw write: up to 4 x (type, address, value)
@@ -1713,12 +1714,12 @@ static void tmRawReadDone(const String& s)
     if (!tmParseRead(s, type, addr)) { tmMsgSet(false, "Use hex: type address, e.g. '00 1a' or 'eeprom 7d' (type 00 = RAM, 20 = EEPROM)."); return; }
     bool prev = stove.isDebugEnabled();
     stove.setDebug(true);
-    stoveDebugBuffer = "";
+    Stove::debugClear();
     int v = stove.read((byte)type, (byte)addr);
     stove.setDebug(prev);
     char head[64];
     snprintf(head, sizeof(head), "%s 0x%02X: ", type == eeprom ? "EEPROM" : "RAM", addr);
-    String out = stoveDebugBuffer + "\n" + head;
+    String out = Stove::debugText() + "\n" + head;
     if (v >= 0) { char r[24]; snprintf(r, sizeof(r), "0x%02X = %d", v, v); out += r; out += tmRegText(type, addr, v); }
     else out += "FAILED (no answer)";
     tmShowText("Raw read", out + "\n");
@@ -1728,7 +1729,7 @@ static void tmRawWriteYes()
 {
     bool prev = stove.isDebugEnabled();
     stove.setDebug(true);
-    stoveDebugBuffer = "";
+    Stove::debugClear();
     bool ok = true;
     unsigned long t0 = millis(), at[4];
     for (int i = 0; i < tmRawN; i++) {   // back to back (the bus lock is held): for tests where the timing matters
@@ -1736,7 +1737,7 @@ static void tmRawWriteYes()
         if (!stove.write(tmRaw[i * 3], tmRaw[i * 3 + 1], tmRaw[i * 3 + 2])) ok = false;
     }
     stove.setDebug(prev);
-    String out = stoveDebugBuffer;
+    String out = Stove::debugText();
     if (tmRawN > 1) { out += "Sent at (ms):"; for (int i = 0; i < tmRawN; i++) out += " " + String(at[i]); out += "\n"; }
     out += ok ? "Result: SUCCESS\n" : "Result: FAILED\n";
     tmShowText("Raw write", out);
@@ -1784,7 +1785,7 @@ static void tmDebugOpen(int i)
         tmMsgSet(true, stove.isDebugEnabled() ? "Bus frame debug on: every frame goes to the bus debug buffer (and the log at bus=debug)." : "Bus frame debug off.");
         break;
     case 2: { String t; tmDebugTextOf(t); tmShowText("Bus debug buffer", t); break; }
-    case 3: stoveDebugBuffer = ""; tmMsgSet(true, "Bus debug buffer cleared."); break;
+    case 3: Stove::debugClear(); tmMsgSet(true, "Bus debug buffer cleared."); break;
     case 4: tmInputStart("Raw read: type address (hex)", tmRawReadDone, 20, "e.g. '00 1a' (RAM 0x1A) or '20 7d' / 'eeprom 7d' (EEPROM 0x7D)"); break;
     case 5: tmInputStart("Raw write: type address value (hex)", tmRawWriteDone, 40, "e.g. '00 21 01'; up to 4 writes sent back to back; asks for confirmation"); break;
     }
