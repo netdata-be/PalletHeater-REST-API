@@ -23,10 +23,19 @@ void buttonPressed()
     buzzerButton();   // click, or mutes a sounding error (buzzer.h)
 }
 
+// A whole number from a request argument: digits only (no "12abc", no "-1", no empty value)
+static bool argUInt(const String& arg, int& out)
+{
+    String a = arg; a.trim();
+    if (!a.length() || a.length() > 5) return false;
+    for (unsigned int i = 0; i < a.length(); i++) if (!isDigit(a[i])) return false;
+    out = a.toInt();
+    return true;
+}
+
 bool setDisplay(int menu)
 {
-    stove.write(ram, displayMenuAddr, menu);
-    return true;
+    return stove.write(ram, displayMenuAddr, menu);
 }
 
 bool setEnergySavingStart(int start)
@@ -83,9 +92,12 @@ bool setRoomFanSpeed(int speed)
     }
 }
 
-void setCombustionQuality(int speed)
+bool setCombustionQuality(int raw)
 {
-    stove.write(eeprom, combustionQualityAddr, speed);
+    if (!pc::combustionQualityLabel(raw)) return false;   // 2 - 8 or 76 (+G) only
+    if (!stove.write(eeprom, combustionQualityAddr, raw)) return false;
+    cachedCombustionQuality = raw;
+    return true;
 }
 
 int readErrorMemory(int pos)
@@ -126,48 +138,43 @@ bool setFlamePower(int power)
     }
 }
 
-void setError(int pos, int error)
+bool setError(int pos, int error)
 {
-    int address = errorMemoryBaseAddr + pos;
-    stove.write(eeprom, address, error);
+    if (pos < 0 || pos > 4 || error < 0 || error > 255) return false;
+    return stove.write(eeprom, errorMemoryBaseAddr + pos, error);
 }
 
+// Legacy /cq?s=<raw>: the raw combustion quality (2 - 8, 76 = +G); POST /api/burn takes the labels.
+// Checked like /api/burn: an unknown value is refused, a failed write is reported.
 void handleRouteCQ()
 {
-    StaticJsonDocument<350> json;
-    json.clear();
-
-    for (uint8_t i = 0; i < wm.server->args(); i++)
-    {
-        if (wm.server->argName(i) == "s")
-        {
-            int speed = wm.server->arg(i).toInt();
-            setCombustionQuality(speed);
-        }
-    }
-
-    json["action"] = "ok";
-
-    sendJson(200, json);
+    StaticJsonDocument<200> json;
+    int code = 200, v = -1;
+    const char* result = "success";
+    if (!wm.server->hasArg("s")) { code = 400; result = "failed - s is required: the raw combustion quality 2 - 8 (-3 .. +3) or 76 (+G)"; }
+    else if (!argUInt(wm.server->arg("s"), v) || !pc::combustionQualityLabel(v)) { code = 400; result = "failed - s must be 2 - 8 (-3 .. +3) or 76 (+G)"; }
+    else if (!setCombustionQuality(v)) { code = 500; result = "failed - RS232 error"; }
+    json["action"] = code == 200 ? "ok" : "failed";
+    json["result"] = result;
+    if (code == 200) json["combustionQuality"] = pc::combustionQualityLabel(v);
+    sendJson(code, json);
 }
 
+const char* getRemoteMenuName(int id);   // registers.h (included later)
+
+// Legacy /display?menu=<id>: show a menu on the remote (RAM 0x1A); only menu ids known in registers.h
 void handleRouteDisplay()
 {
-    StaticJsonDocument<350> json;
-    json.clear();
-
-    for (uint8_t i = 0; i < wm.server->args(); i++)
-    {
-        if (wm.server->argName(i) == "menu")
-        {
-            int menu = wm.server->arg(i).toInt();
-            setDisplay(menu);
-        }
-    }
-
-    json["action"] = "ok";
-
-    sendJson(200, json);
+    StaticJsonDocument<200> json;
+    int code = 200, v = -1;
+    const char* result = "success";
+    if (!wm.server->hasArg("menu")) { code = 400; result = "failed - menu is required (a menu id, see /api/remote menuId)"; }
+    else if (!argUInt(wm.server->arg("menu"), v) || v > 255 || getRemoteMenuName(v)[0] == '(') { code = 400; result = "failed - menu must be a known menu id (0 = main screen)"; }
+    else if (!setDisplay(v)) { code = 500; result = "failed - RS232 error"; }
+    json["action"] = code == 200 ? "ok" : "failed";
+    json["result"] = result;
+    if (code == 200) json["menu"] = getRemoteMenuName(v);
+    sendJson(code, json);
 }
 
 const char* getCombustionQualityLabel(int val) { return pc::combustionQualityLabel(val); }

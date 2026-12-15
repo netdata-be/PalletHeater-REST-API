@@ -1028,7 +1028,7 @@ scrape_configs:
 
 ### Legacy routes
 
-Kept for backwards compatibility. Use the `/api/...` routes for new integrations. `/state`, `/flame`, `/fan` and `/get` share the handler (and allowed methods) of their `/api` counterpart; the other legacy routes accept any HTTP method.
+Kept for backwards compatibility. Use the `/api/...` routes for new integrations. `/state`, `/flame`, `/fan` and `/get` share the handler (and allowed methods) of their `/api` counterpart; the other legacy routes accept any HTTP method. `/error`, `/cq` and `/display` check their values before anything is written: a wrong or missing value gives `400` (`{"action":"failed","result":"failed - …"}`), a write the stove does not confirm `500`; otherwise `{"action":"ok","result":"success"}`.
 
 | Route | Replacement / behaviour |
 |---|---|
@@ -1038,9 +1038,9 @@ Kept for backwards compatibility. Use the `/api/...` routes for new integrations
 | `/fan` | `/api/fan` |
 | `/get` | `GET /api/dump` |
 | `/set?type=ram\|eeprom&int=<addr>` | Reads **one** register (decimal, or `address=0x..`). Despite the name nothing is written. `Value_txt` is decoded like `/api/dump`. `400` on an invalid address, `500` on a serial error. |
-| `/error?0=<id>&1=<id>…` | Write error memory by index 0 – 4. Use `POST /api/errors`. |
-| `/cq?s=<raw>` | Write the raw combustion quality value. Use `POST /api/burn`. |
-| `/display?menu=<id>` | Force the display to a menu id. |
+| `/error?0=<id>&1=<id>…` | Write error memory by index 0 – 4, only known error ids (as `POST /api/errors`, nothing is written when one is wrong). Use `POST /api/errors`. |
+| `/cq?s=<raw>` | Write the raw combustion quality value: 2 – 8 (-3 … +3) or 76 (+G). Use `POST /api/burn`. |
+| `/display?menu=<id>` | Force the display to a menu id; only known menu ids (0 = main screen, see `/api/remote` `menuId`). |
 
 ## Reference tables
 

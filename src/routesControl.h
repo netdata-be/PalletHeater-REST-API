@@ -65,6 +65,7 @@ void handleRouteErrors()
 {
     StaticJsonDocument<450> json;
     json.clear();
+    bool failed = false;   // a write the stove did not confirm
 
     if (wm.server->method() == HTTP_POST)
     {
@@ -83,44 +84,15 @@ void handleRouteErrors()
         }
         for (uint8_t i = 0; i < wm.server->args(); i++)
         {
-            if (wm.server->argName(i) == "MemoryPos_1")
-            {
-                int error = 0;
-                isKnownErrorId(wm.server->arg(i), error);
-                setError(0, error);
-                json["action"] = "MemoryPos_1 set";
-            }
-            if (wm.server->argName(i) == "MemoryPos_2")
-            {
-                int error = 0;
-                isKnownErrorId(wm.server->arg(i), error);
-                setError(1, error);
-                json["action"] = "MemoryPos_2 set";
-            }
-            if (wm.server->argName(i) == "MemoryPos_3")
-            {
-                int error = 0;
-                isKnownErrorId(wm.server->arg(i), error);
-                setError(2, error);
-                json["action"] = "MemoryPos_3 set";
-            }
-            if (wm.server->argName(i) == "MemoryPos_4")
-            {
-                int error = 0;
-                isKnownErrorId(wm.server->arg(i), error);
-                setError(3, error);
-                json["action"] = "MemoryPos_4 set";
-            }
-            if (wm.server->argName(i) == "MemoryPos_5")
-            {
-                int error = 0;
-                isKnownErrorId(wm.server->arg(i), error);
-                setError(4, error);
-                json["action"] = "MemoryPos_5 set";
-            }
+            String k = wm.server->argName(i);
+            if (k.length() != 11 || !k.startsWith("MemoryPos_") || k[10] < '1' || k[10] > '5') continue;
+            int error = 0, pos = k[10] - '1';
+            isKnownErrorId(wm.server->arg(i), error);
+            if (setError(pos, error)) { cachedErrors[pos] = error; json["action"] = k + " set"; }
+            else { json["action"] = k + " failed - RS232 error"; failed = true; }
         }
     }
-    
+
     if (wm.server->method() == HTTP_GET || wm.server->method() == HTTP_POST)
     {
         const char* memKeys[5] = {"MemoryPos_1","MemoryPos_2","MemoryPos_3","MemoryPos_4","MemoryPos_5"};
@@ -150,46 +122,32 @@ void handleRouteErrors()
         return;
     }
 
-    sendJson(200, json);
+    sendJson(failed ? 500 : 200, json);
 }
 
+// Legacy /error?0=<id>&1=<id>...: error memory position 0 - 4, checked like POST /api/errors
+// (every value first, nothing is written when one is wrong)
 void handleRouteSetError()
 {
-    StaticJsonDocument<350> json;
-    json.clear();
-
-    for (uint8_t i = 0; i < wm.server->args(); i++)
-    {
-        if (wm.server->argName(i) == "0")
-        {
-            int error = wm.server->arg(i).toInt();
-            setError(0, error);
+    StaticJsonDocument<200> json;
+    int vals[5] = { -1, -1, -1, -1, -1 }, n = 0;
+    for (uint8_t i = 0; i < wm.server->args(); i++) {
+        String k = wm.server->argName(i);
+        if (k.length() != 1 || k[0] < '0' || k[0] > '4') continue;
+        if (!isKnownErrorId(wm.server->arg(i), vals[k[0] - '0'])) {
+            json["action"] = "failed";
+            json["result"] = "failed - " + k + " must be a known error id (see /api docs), e.g. 0 to clear";
+            sendJson(400, json);
+            return;
         }
-        if (wm.server->argName(i) == "1")
-        {
-            int error = wm.server->arg(i).toInt();
-            setError(1, error);
-        }
-        if (wm.server->argName(i) == "2")
-        {
-            int error = wm.server->arg(i).toInt();
-            setError(2, error);
-        }
-        if (wm.server->argName(i) == "3")
-        {
-            int error = wm.server->arg(i).toInt();
-            setError(3, error);
-        }
-        if (wm.server->argName(i) == "4")
-        {
-            int error = wm.server->arg(i).toInt();
-            setError(4, error);
-        }
+        n++;
     }
-
-    json["action"] = "ok";
-
-    sendJson(200, json);
+    if (!n) { json["action"] = "failed"; json["result"] = "failed - give at least one position: 0 - 4 = error id"; sendJson(400, json); return; }
+    bool ok = true;
+    for (int p = 0; p < 5; p++) if (vals[p] >= 0) { if (setError(p, vals[p])) cachedErrors[p] = vals[p]; else ok = false; }
+    json["action"] = ok ? "ok" : "failed";
+    json["result"] = ok ? "success" : "failed - RS232 error";
+    sendJson(ok ? 200 : 500, json);
 }
 
 void handleRouteHealth()
