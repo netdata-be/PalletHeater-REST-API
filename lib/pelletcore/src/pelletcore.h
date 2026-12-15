@@ -534,7 +534,8 @@ struct Ring {
 
 // ---- Hourly history (7 days) -------------------------------------------------------
 // The 2-minute samples are averaged per clock hour. Unknown inputs are negative
-// (-1) and left out of their average.
+// (-1) and left out of their average; the remote temperature is REMOTE_UNKNOWN10 then.
+static const int16_t REMOTE_UNKNOWN10 = INT16_MIN;   // remote temperature unknown (while the Loxone value is fed)
 struct HourInput {
     uint32_t t;
     int room10, stove10, remote10;            // °C x10
@@ -560,6 +561,7 @@ struct HourAcc {
     uint32_t hour = 0; int n = 0;
     long room = 0, stove = 0, remote = 0, fume = 0, flame = 0, fan = 0;
     long flameAct = 0, fanAct = 0, auger = 0, rpm = 0;
+    int nRemote = 0;
     int nFlameAct = 0, nFanAct = 0, nAuger = 0, nRpm = 0, burning = 0, fumeMax = 0, setpoint = 0;
     int states[12] = {0};                     // index state + 1 (-1 .. 10)
     static uint32_t hourOf(uint32_t t) { return t - t % 3600; }
@@ -568,7 +570,8 @@ struct HourAcc {
     void add(const HourInput& s) {
         if (n == 0) hour = hourOf(s.t);
         n++;
-        room += s.room10; stove += s.stove10; remote += s.remote10;
+        room += s.room10; stove += s.stove10;
+        if (s.remote10 != REMOTE_UNKNOWN10) { remote += s.remote10; nRemote++; }
         fume += s.fume; if (s.fume > fumeMax) fumeMax = s.fume;
         flame += s.flame; fan += s.fan; setpoint = s.setpoint;   // set point: last value of the hour
         if (s.flameActual >= 0) { flameAct += s.flameActual; nFlameAct++; }
@@ -583,7 +586,7 @@ struct HourAcc {
         r.t = hour; r.n = (uint8_t)(n > 255 ? 255 : n);
         if (!n) return r;
         auto avg = [](long sum, int cnt) { return (long)((sum >= 0 ? sum * 2 + cnt : sum * 2 - cnt) / (2 * cnt)); };   // rounded
-        r.room10 = (int16_t)avg(room, n); r.stove10 = (int16_t)avg(stove, n); r.remote10 = (int16_t)avg(remote, n);
+        r.room10 = (int16_t)avg(room, n); r.stove10 = (int16_t)avg(stove, n); r.remote10 = nRemote ? (int16_t)avg(remote, nRemote) : REMOTE_UNKNOWN10;
         r.setpoint = (uint8_t)setpoint; r.fume = (uint8_t)avg(fume, n); r.fumeMax = (uint8_t)fumeMax;
         r.burnPct = (uint8_t)((burning * 100 + n / 2) / n);
         r.flame10 = (uint8_t)avg(flame * 10, n); r.fan10 = (uint8_t)avg(fan * 10, n);
@@ -766,8 +769,10 @@ private:
 // it is the one RAM 0x01 follows: within 0.5 C (all in steps of 0.5 C). Not exactly equal:
 // RAM 0x01 can lag a step behind the stove sensor (27/11/2026: room 20.5, stove 21, remote 16).
 // When it is close to both or to neither, the previous answer stays.
-// 0 = not known, 1 = stove sensor, 2 = remote control.
-enum RoomSource { RS_UNKNOWN = 0, RS_STOVE = 1, RS_REMOTE = 2 };
+// 0 = not known, 1 = stove sensor, 2 = remote control, 3 = external (Loxone through RAM 0x8F,
+// RoomFeed below; roomSourceOf itself returns 1 or 2, the firmware turns 2 into 3 while it feeds).
+enum RoomSource { RS_UNKNOWN = 0, RS_STOVE = 1, RS_REMOTE = 2, RS_EXTERNAL = 3 };
+inline const char* roomSourceName(int s) { return s == RS_EXTERNAL ? "external" : s == RS_REMOTE ? "remote" : "stove"; }
 inline int roomSourceOf(float room, float stoveSensor, float remoteSensor, int prev)
 {
     auto near = [](float a, float b) { float d = a - b; return d <= 0.51f && d >= -0.51f; };
@@ -775,6 +780,83 @@ inline int roomSourceOf(float room, float stoveSensor, float remoteSensor, int p
     if (s && !r) return RS_STOVE;
     if (r && !s) return RS_REMOTE;
     return prev;
+}
+
+// ── External room temperature (e.g. Loxone) in place of the remote control ──────────────
+// Verified 14/12/2026 (stove working, wireless sensor on, remote not heard): the stove regulates
+// on RAM 0x8F (the remote's temperature) while the contact countdowns RAM 0x2E / 0x6B are above 0,
+// and RAM 0x01 follows a new 0x8F within a second. Writing 0x8F alone (countdowns at 0) is
+// ignored; writing 0x01 itself is undone by the stove within seconds. The countdowns run down one
+// per second from 240; at 0 the stove uses its own sensor again (after 4 min at the latest).
+//
+// The feed takes over only while the remote control is not heard (0x2E at 0) and stops for good
+// (until the remote is gone again) when the remote shows up: 0x8F holds a value we did not
+// write, or 0x2E is higher than our last refresh can explain (the remote resets it to 240 at
+// every contact, ~every 68 s). Plain logic: the caller reads 0x2E / 0x8F, calls step(), does the
+// writes it asks for and reports them with done().
+struct RoomFeed {
+    enum State : uint8_t { IDLE = 0, FEEDING = 1, REMOTE = 2 };   // REMOTE: the remote took over
+    enum Write : uint8_t { W_TEMP = 1, W_COUNTERS = 2, W_CLEAR = 4 };
+    static const int COUNT_FULL = 240, REFRESH_BELOW = 180, SLACK_S = 5;
+    uint8_t  state = IDLE;
+    int      written = -1;         // raw value (x 2) last written to 0x8F
+    uint32_t refreshedMs = 0;      // when the countdowns were last set to 240
+    uint8_t  stopReason = 0;       // 1 = the remote control showed up (logging)
+    int      resumeRaw = -1;       // after a restart: the value this controller fed before it (-1 = it did not)
+
+    // want: enabled and a fresh value; raw: that value x 2; ttl: RAM 0x2E; cur: RAM 0x8F (-1 = read error)
+    uint8_t step(uint32_t nowMs, bool want, int raw, int ttl, int cur)
+    {
+        if (ttl < 0 || cur < 0) return 0;   // read error: nothing, try again next time
+        if (state == REMOTE) { if (ttl != 0) return 0; state = IDLE; }   // the remote is gone again
+        if (state == FEEDING) {
+            long expected = COUNT_FULL - (long)((nowMs - refreshedMs) / 1000);
+            if (cur != written || ttl > expected + SLACK_S) {   // somebody else wrote: the remote control
+                state = REMOTE; written = -1; stopReason = 1;
+                return 0;
+            }
+            if (!want) { state = IDLE; written = -1; return W_CLEAR; }
+            uint8_t w = 0;
+            if (raw != written) w |= W_TEMP;
+            if (ttl < REFRESH_BELOW) w |= W_COUNTERS;
+            return w;
+        }
+        // IDLE. After a restart the countdowns this controller set are still running: with 0x8F still
+        // holding its value they are its own, carry on (a remote that shows up is noticed as above)
+        // (right after the start there is no value yet: keep it until there is, or the countdown ran out)
+        if (resumeRaw >= 0) {
+            bool mine = ttl > 0 && ttl <= COUNT_FULL && cur == resumeRaw;
+            if (mine && !want) return 0;
+            resumeRaw = -1;
+            if (mine) {
+                state = FEEDING; written = cur; stopReason = 0;
+                refreshedMs = nowMs - (uint32_t)(COUNT_FULL - ttl) * 1000;
+                uint8_t w = 0;
+                if (raw != written) w |= W_TEMP;
+                if (ttl < REFRESH_BELOW) w |= W_COUNTERS;
+                return w;
+            }
+        }
+        return want && ttl == 0 ? (uint8_t)(W_TEMP | W_COUNTERS) : 0;
+    }
+    // the writes of step() that succeeded
+    void done(uint8_t ok, int raw, uint32_t nowMs)
+    {
+        if (state == IDLE) {
+            if ((ok & (W_TEMP | W_COUNTERS)) == (W_TEMP | W_COUNTERS)) { state = FEEDING; written = raw; refreshedMs = nowMs; stopReason = 0; }
+            return;
+        }
+        if (state != FEEDING) return;
+        if (ok & W_TEMP) written = raw;
+        if (ok & W_COUNTERS) refreshedMs = nowMs;
+    }
+    bool feeding() const { return state == FEEDING; }
+};
+// °C -> raw value for 0x8F (steps of 0.5 C), -1 = outside 5 - 35 C
+inline int roomFeedRaw(float c)
+{
+    if (!(c >= 5.0f && c <= 35.0f)) return -1;
+    return (int)(c * 2.0f + 0.5f);
 }
 
 // ── Pellet use per day and cost ─────────────────────────────────────────────

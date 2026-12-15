@@ -677,6 +677,83 @@ static void test_pellet_cost()
     TEST_ASSERT_EQUAL_FLOAT(0, c.stockBags);                // never below 0
 }
 
+static void test_room_feed()
+{
+    using F = pc::RoomFeed;
+    TEST_ASSERT_EQUAL(-1, pc::roomFeedRaw(4.5f));
+    TEST_ASSERT_EQUAL(-1, pc::roomFeedRaw(35.5f));
+    TEST_ASSERT_EQUAL(43, pc::roomFeedRaw(21.4f));   // 21.5
+    TEST_ASSERT_EQUAL(42, pc::roomFeedRaw(21.2f));   // 21.0
+    F f;
+    // the remote is heard (0x2E > 0): no takeover
+    TEST_ASSERT_EQUAL(0, f.step(0, true, 42, 200, 38));
+    // not wanted: nothing
+    TEST_ASSERT_EQUAL(0, f.step(0, false, 42, 0, 38));
+    // remote silent: write the value and the countdowns
+    TEST_ASSERT_EQUAL(F::W_TEMP | F::W_COUNTERS, f.step(1000, true, 42, 0, 38));
+    f.done(F::W_TEMP, 42, 1000);   // counters failed: not feeding yet
+    TEST_ASSERT_FALSE(f.feeding());
+    TEST_ASSERT_EQUAL(F::W_TEMP | F::W_COUNTERS, f.step(2000, true, 42, 0, 42));
+    f.done(F::W_TEMP | F::W_COUNTERS, 42, 2000);
+    TEST_ASSERT_TRUE(f.feeding());
+    // 10 s later: countdown at 230, same value: nothing to write
+    TEST_ASSERT_EQUAL(0, f.step(12000, true, 42, 230, 42));
+    // a new value: only 0x8F
+    TEST_ASSERT_EQUAL(F::W_TEMP, f.step(22000, true, 43, 220, 42));
+    f.done(F::W_TEMP, 43, 22000);
+    // countdown below 180: refresh
+    TEST_ASSERT_EQUAL(F::W_COUNTERS, f.step(63000, true, 43, 179, 43));
+    f.done(F::W_COUNTERS, 43, 63000);
+    // the remote control resets the countdown (240 while we expect ~230): it took over
+    TEST_ASSERT_EQUAL(0, f.step(73000, true, 43, 240, 43));
+    TEST_ASSERT_EQUAL(F::REMOTE, f.state);
+    // while the remote is heard: nothing, also with a silent remote not yet at 0
+    TEST_ASSERT_EQUAL(0, f.step(80000, true, 43, 100, 37));
+    // remote gone again (0x2E at 0): take over again
+    TEST_ASSERT_EQUAL(F::W_TEMP | F::W_COUNTERS, f.step(400000, true, 43, 0, 37));
+    f.done(F::W_TEMP | F::W_COUNTERS, 43, 400000);
+    // the remote writes its own temperature into 0x8F: stop
+    TEST_ASSERT_EQUAL(0, f.step(410000, true, 43, 230, 36));
+    TEST_ASSERT_EQUAL(F::REMOTE, f.state);
+    // stop wanted (disabled / no fresh value): clear the countdowns
+    F g;
+    g.step(0, true, 40, 0, 30); g.done(F::W_TEMP | F::W_COUNTERS, 40, 0);
+    TEST_ASSERT_EQUAL(F::W_CLEAR, g.step(10000, false, 40, 230, 40));
+    TEST_ASSERT_EQUAL(F::IDLE, g.state);
+    // read error: nothing
+    TEST_ASSERT_EQUAL(0, g.step(20000, true, 40, -1, 40));
+
+    // after a restart: the countdowns still run with our value in 0x8F -> carry on, no wait
+    F r;
+    r.resumeRaw = 39;
+    TEST_ASSERT_EQUAL(0, r.step(100000, true, 39, 200, 39));
+    TEST_ASSERT_TRUE(r.feeding());
+    TEST_ASSERT_EQUAL(F::W_COUNTERS, r.step(130000, true, 39, 170, 39));   // own countdown, below 180: refresh
+    // resume with a different value in 0x8F: not ours, wait as usual
+    F r2;
+    r2.resumeRaw = 39;
+    TEST_ASSERT_EQUAL(0, r2.step(100000, true, 39, 200, 44));
+    TEST_ASSERT_FALSE(r2.feeding());
+    TEST_ASSERT_EQUAL(-1, r2.resumeRaw);
+    // resume while the new value differs: carry on and write the new value
+    F r3;
+    r3.resumeRaw = 39;
+    TEST_ASSERT_EQUAL(F::W_TEMP, r3.step(100000, true, 40, 230, 39));
+    TEST_ASSERT_TRUE(r3.feeding());
+    // no value yet right after the start: wait for it, then carry on
+    F r4;
+    r4.resumeRaw = 39;
+    TEST_ASSERT_EQUAL(0, r4.step(10000, false, -1, 220, 39));
+    TEST_ASSERT_EQUAL(39, r4.resumeRaw);
+    TEST_ASSERT_EQUAL(0, r4.step(40000, true, 39, 190, 39));
+    TEST_ASSERT_TRUE(r4.feeding());
+    // no value before the countdown ran out: back to normal
+    F r5;
+    r5.resumeRaw = 39;
+    TEST_ASSERT_EQUAL(0, r5.step(10000, false, -1, 0, 39));
+    TEST_ASSERT_EQUAL(-1, r5.resumeRaw);
+}
+
 static void test_room_source()
 {
     TEST_ASSERT_EQUAL(pc::RS_STOVE,  pc::roomSourceOf(20.5f, 20.5f, 21.5f, pc::RS_UNKNOWN));   // remote not heard: own sensor
@@ -708,6 +785,15 @@ static void test_hour_acc()
     TEST_ASSERT_EQUAL(41, r.auger10);                                        // (62+0+62)/3 = 41.3
     TEST_ASSERT_EQUAL(1500, r.fumeRpm);
     TEST_ASSERT_EQUAL(100, r.fumeMax);
+    TEST_ASSERT_EQUAL(205, r.remote10);
+    // remote temperature unknown (Loxone fed) in part of the hour: left out of the average; all: unknown
+    a.reset();
+    { pc::HourInput x = hourIn(h + 60, 200, 4, 3, 62); x.remote10 = pc::REMOTE_UNKNOWN10; a.add(x); }
+    { pc::HourInput x = hourIn(h + 180, 200, 4, 3, 62); x.remote10 = 190; a.add(x); }
+    TEST_ASSERT_EQUAL(190, a.result().remote10);
+    a.reset();
+    { pc::HourInput x = hourIn(h + 60, 200, 4, 3, 62); x.remote10 = pc::REMOTE_UNKNOWN10; a.add(x); }
+    TEST_ASSERT_EQUAL(pc::REMOTE_UNKNOWN10, a.result().remote10);
     a.reset(); TEST_ASSERT_TRUE(a.empty());
     a.add(hourIn(h + 7200 + 5, -15, 0, -1, -1));                             // negative temperature, all unknown
     r = a.result();
@@ -891,6 +977,7 @@ int main(int, char**)
     RUN_TEST(test_pellet_usage);
     RUN_TEST(test_pellet_cost);
     RUN_TEST(test_room_source);
+    RUN_TEST(test_room_feed);
     RUN_TEST(test_beep_presets);
     RUN_TEST(test_beep_player_steps);
     RUN_TEST(test_beep_player_repeat_and_priority);
