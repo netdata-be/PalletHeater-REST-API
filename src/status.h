@@ -45,12 +45,13 @@ void getStatus()
     JsonObject obj_temperatures = json.createNestedObject("temperatures");
     KNOWN(slowOk, obj_temperatures["room"], ambTemp);
     KNOWN(slowOk, obj_temperatures["stove"], ambTempStove);
-    KNOWN(slowOk, obj_temperatures["remoteControl"], ambTempRemoteControl);
+    KNOWN(slowOk && remoteTempKnown(), obj_temperatures["remoteControl"], ambTempRemoteControl);   // null while the Loxone value is fed
     // the sensor the stove regulates on (stoveCache.h, derived from the readings)
-    if (slowOk && cachedRoomSource) obj_temperatures["roomSource"] = cachedRoomSource == pc::RS_REMOTE ? "remote" : "stove";
+    if (slowOk && cachedRoomSource) obj_temperatures["roomSource"] = pc::roomSourceName(cachedRoomSource);
     else obj_temperatures["roomSource"] = nullptr;
     KNOWN(slowOk, obj_temperatures["setPoint"], setPointTemp);
     KNOWN(fastOk, obj_temperatures["fume"], fumesTemp);
+    roomFeedJson(obj_temperatures.createNestedObject("external"));   // Loxone room temperature to the stove (roomFeed.h)
     {   // warnings: the stove works, but probably not as intended (not currentError, which blocks / alarms)
         JsonArray w = json.createNestedArray("warnings");
         String rs = remoteSensorWarningText();

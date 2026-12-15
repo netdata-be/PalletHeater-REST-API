@@ -149,7 +149,7 @@ static void mqttPublishStates(bool force)
     if (stoveOk) {
         mqttState("room_temp",   num1(ambTemp), force);
         mqttState("stove_temp",  num1(ambTempStove), force);
-        mqttState("remote_temp", num1(ambTempRemoteControl), force);
+        if (remoteTempKnown()) mqttState("remote_temp", num1(ambTempRemoteControl), force);   // not while the Loxone value is fed
         mqttState("fume_temp",   String((int)fumesTemp), force);
     }
     mqttState("setpoint",       String((int)setPointTemp), force);
@@ -178,7 +178,7 @@ static void mqttPublishStates(bool force)
         String w = remoteSensorWarningText();
         mqttState("warning_active", onOff(w.length() > 0), force);
         mqttState("warning",        w.length() ? String("REMOTE_SENSOR_NOT_USED ") + w : String("none"), force);
-        mqttState("room_source",    cachedRoomSource == pc::RS_REMOTE ? "remote" : cachedRoomSource == pc::RS_STOVE ? "stove" : "", force);
+        mqttState("room_source",    cachedRoomSource ? pc::roomSourceName(cachedRoomSource) : "", force);
     }
     {
         // estimate until the low pellet alarm (pellets.h); empty = not known yet

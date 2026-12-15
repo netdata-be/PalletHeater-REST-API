@@ -15,7 +15,7 @@
 // the file is compacted when it reaches 2 * EVT_SIZE records).
 enum : uint8_t { EVT_STATE = 0, EVT_ERROR = 1, EVT_PELLET = 2, EVT_LINK = 3, EVT_SOURCE = 4, EVT_POWER = 5 };   // EVT_PELLET: code = RAM address, from/to = values
 // EVT_SOURCE: the sensor the stove regulates on changed, from / to = pc::RoomSource (1 stove, 2 remote
-// control), code = the room temperature x 2 at that moment
+// control, 3 external = Loxone, roomFeed.h), code = the room temperature x 2 at that moment
 // EVT_LINK: serial link to the stove lost (to = 0) or back (to = 1)
 // EVT_POWER: power source of the board switched, from / to = 1 stove, 2 USB (powerSource.h)
 struct __attribute__((packed)) StateEvent { uint32_t t; uint8_t kind; int8_t from; int8_t to; uint8_t code; };
@@ -293,7 +293,7 @@ void handleRouteEvents()
             snprintf(row, sizeof(row), "%s{\"t\":%lu,\"type\":\"link\",\"up\":%s}", first ? "" : ",", (unsigned long)e.t, e.to ? "true" : "false");
         } else if (e.kind == EVT_SOURCE) {
             snprintf(row, sizeof(row), "%s{\"t\":%lu,\"type\":\"source\",\"from\":\"%s\",\"to\":\"%s\",\"room\":%.1f}", first ? "" : ",",
-                     (unsigned long)e.t, e.from == 2 ? "remote" : "stove", e.to == 2 ? "remote" : "stove", e.code / 2.0);
+                     (unsigned long)e.t, pc::roomSourceName(e.from), pc::roomSourceName(e.to), e.code / 2.0);
 #if BOARD_HAS_POWER_SENSE
         } else if (e.kind == EVT_POWER) {
             snprintf(row, sizeof(row), "%s{\"t\":%lu,\"type\":\"power\",\"from\":\"%s\",\"to\":\"%s\"}", first ? "" : ",",

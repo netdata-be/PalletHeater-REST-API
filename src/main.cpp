@@ -28,6 +28,7 @@
 #define FORMAT_SPIFFS_IF_FAILED true
 
 
+#include "roomFeed.h"    // Loxone room temperature to the stove in place of the remote control
 #include "stoveCache.h"
 
 #include "buzzer.h"    // buzzer of the S3 board (BOARD_HAS_BUZZER); empty calls on the DevKit
@@ -176,6 +177,7 @@ static void registerRoutes()
     wm.server->on("/api/mqtt", authed(handleRouteMqtt));
     wm.server->on("/api/loxone", authed(handleRouteLoxone));
     wm.server->on("/api/loxone/config", authed(handleRouteLoxoneConfig));
+    wm.server->on("/api/roomtemp", authed(handleRouteRoomTemp));
     wm.server->on("/api/loxone/test", authed(handleRouteLoxoneTest));
     wm.server->on("/api/loxone/controls", authed(handleRouteLoxoneControls));
     wm.server->on("/api/loxone/find", authed(handleRouteLoxoneFind));

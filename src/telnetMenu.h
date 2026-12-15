@@ -163,7 +163,8 @@ static void tmStatusRender()
     tkv("Stove", "%s%s", StoveStateStr, stoveState == UNKNOWN ? "" : StoveIsOn ? " (on)" : " (off)");
     tmErrorLines();
     if (slowOk) {
-        tkv("Temperatures", "room %s, stove sensor %s, remote %s", fmtTemp(ambTemp).c_str(), fmtTemp(ambTempStove).c_str(), fmtTemp(ambTempRemoteControl).c_str());
+        if (roomFeedActive()) tkv("Temperatures", "room %s (from Loxone), stove sensor %s", fmtTemp(ambTemp).c_str(), fmtTemp(ambTempStove).c_str());
+        else tkv("Temperatures", "room %s, stove sensor %s, remote %s", fmtTemp(ambTemp).c_str(), fmtTemp(ambTempStove).c_str(), fmtTemp(ambTempRemoteControl).c_str());
         tkv("Set point", "%d C   (wireless sensor %s)", (int)setPointTemp, wirelessSensorStr());
     }
     tkv("Fumes", "%d C, fume fan %d rpm", fumesTemp, cachedFumeFanRPM);
@@ -186,6 +187,11 @@ static void tmStatusRender()
     tmReserveLines();
     if (cachedRemoteControlLastSeen >= 0) tkv("Remote control", "heard %d s ago", cachedRemoteControlLastSeen);
     else tkv("Remote control", "not heard recently");
+    if (roomFeedEnabled) {   // Loxone room temperature to the stove (roomFeed.h)
+        String v = rfRaw >= 0 ? String(rfRaw / 2.0f, 1) + " C, " + String((millis() - rfAtMs) / 1000) + " s ago" : String("no value yet");
+        tkv("Loxone room temp", "%s (%s)", roomFeedActive() ? "to the stove" : rf.state == pc::RoomFeed::REMOTE ? "waits: the remote control regulates"
+            : !rfFresh() ? "waits for a value from Loxone" : "waits until the remote is silent for 4 min", v.c_str());
+    }
     if (stoveTimeReadMs) {
         long d = (long)(ntpTimeNow() - stoveTimeNow());
         tkv("Stove clock", "%s (%ld s %s NTP)", fmtTime(stoveTimeNow(), "%d/%m/%Y %H:%M:%S").c_str(), labs(d), d >= 0 ? "behind" : "ahead of");
@@ -211,7 +217,8 @@ static void tmLiveTick()
     tpf(A_BOLD "--- %s ---" A_RST "\r\n", fmtTime(time(nullptr), "%H:%M:%S").c_str());
     if (tmLiveMask & (1 << 0)) tpf("State:        %d (%s)\r\n", stoveState, StoveStateStr);
     if (tmLiveMask & (1 << 1)) {
-        tpf("Temperatures: room %.1f  stove %.1f  remote %.1f  set point %d  fumes %d C\r\n", ambTemp, ambTempStove, ambTempRemoteControl, (int)setPointTemp, fumesTemp);
+        tpf("Temperatures: room %.1f  stove %.1f  remote %s  set point %d  fumes %d C\r\n", ambTemp, ambTempStove,
+            remoteTempKnown() ? String(ambTempRemoteControl, 1).c_str() : "-", (int)setPointTemp, fumesTemp);
     }
     if (tmLiveMask & (1 << 2)) tpf("Flame power:  set %d, actual %d\r\n", flamePower, cachedFlameActual);
     if (tmLiveMask & (1 << 3)) {

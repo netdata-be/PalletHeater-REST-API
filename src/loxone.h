@@ -119,6 +119,8 @@ struct LoxoneConfig {
     String   sw;                   // switch (name or UUID), "" = none
     uint8_t  lang = 0;             // texts (stateText, errText, warnText): 0 = as the remote control (NLD -> Dutch), 1 Dutch, 2 English
     String   target[LX_TOTAL];     // virtual input per key, "" = not pushed
+    bool     roomTemp = false;     // room temperature to the stove while the remote is not heard (roomFeed.h)
+    String   rtInput;              // control asked for it every minute (name or UUID), "" = POST /api/roomtemp
 };
 
 static LoxoneConfig      loxCfg;
@@ -190,9 +192,14 @@ static void loxLoadConfig()
     loxCfg.push     = p.getBool("push", false);
     loxCfg.sw       = p.getString("switch", "");
     loxCfg.lang     = p.getUChar("lang", 0);
+    loxCfg.roomTemp = p.getBool("roomtemp", false);
+    loxCfg.rtInput  = p.getString("rtinput", "");
     String map      = p.getString("map", "");
     p.end();
     if (map.length()) loxParseMap(map, loxCfg);
+    roomFeedEnabled = loxCfg.roomTemp;
+    roomFeedPull = loxCfg.rtInput.length() > 0;
+    strlcpy(rfInputName, loxCfg.rtInput.c_str(), sizeof(rfInputName));
 }
 
 static void loxSaveConfig()
@@ -207,6 +214,8 @@ static void loxSaveConfig()
     p.putBool("push", loxCfg.push);
     p.putString("switch", loxCfg.sw);
     p.putUChar("lang", loxCfg.lang);
+    p.putBool("roomtemp", loxCfg.roomTemp);
+    p.putString("rtinput", loxCfg.rtInput);
     p.putString("map", loxMapJson(loxCfg));
     p.end();
 }
@@ -291,7 +300,7 @@ static void loxBuild(LoxSnap& s)
     v[LX_WARN] = wt.length() ? 1 : 0;
     v[LX_WREMOTE] = rs.length() ? 1 : 0;
     if (slowOk) {
-        v[LX_ROOM] = ambTemp; v[LX_TSTOVE] = ambTempStove; v[LX_TREMOTE] = ambTempRemoteControl; v[LX_SETP] = setPointTemp;
+        v[LX_ROOM] = ambTemp; v[LX_TSTOVE] = ambTempStove; if (remoteTempKnown()) v[LX_TREMOTE] = ambTempRemoteControl;   /* -1 while the Loxone value is fed */ v[LX_SETP] = setPointTemp;
         v[LX_ESON] = energySavingStop != 0; v[LX_ESSTOP] = energySavingStop; v[LX_ESSTART] = -energySavingStart;
         v[LX_AUGER] = pc::augerPercent(cachedAugerSpeed);
         v[LX_LOWPEL] = cachedLowPallet != 0;
@@ -509,6 +518,30 @@ static void loxMsSet(uint8_t st, const LoxoneConfig& c, const String& why)
 // what was pushed last, per key (task only)
 struct LoxSent { String text; float val = 0; uint32_t at = 0, refusedAt = 0; bool done = false; };
 
+// The room temperature for the stove from a control of the Miniserver (roomFeed.h):
+// GET /jdev/sps/io/<input>/state -> {"LL":{"value":"21.5°C",...}}. Verified 14/12/2026 on a
+// value control ("20°C"); the actual temperature of an Intelligent Room Controller is not
+// readable this way (its state UUIDs answer 404, /state of the block itself gives its mode):
+// use the sensor itself, or a virtual state fed with it.
+static void loxPullRoomTemp(const LoxoneConfig& c)
+{
+    int ll = -1; String val, err, e;
+    int code = loxGet(c, "/jdev/sps/io/" + loxUrlEncode(c.rtInput) + "/state", ll, &val, err);
+    if (code != 200 || (ll >= 0 && ll != 200)) e = err.length() ? err : String("HTTP ") + code;
+    else {
+        String v = val; v.trim(); v.replace(',', '.');
+        char* end = nullptr;
+        float t = strtof(v.c_str(), &end);
+        if (end == v.c_str()) e = "no temperature in the answer: '" + v.substring(0, 40) + "'";
+        else if (!roomFeedSet(t, "the Miniserver")) e = "'" + v.substring(0, 20) + "' is not a room temperature (5 - 35 °C)";
+    }
+    if (e != rfPullError) {
+        if (e.length()) LOGW("loxone", "room temperature from %s: %s", c.rtInput.c_str(), e.c_str());
+        else LOGI("loxone", "room temperature from %s readable again", c.rtInput.c_str());
+    }
+    strlcpy(rfPullError, e.c_str(), sizeof(rfPullError));
+}
+
 static void loxJobTest(const LoxoneConfig& c, const LoxSnap& s, LoxSent* sent);
 static void loxJobControls(const LoxoneConfig& c);
 static void loxJobFind();
@@ -518,7 +551,7 @@ static void loxTask(void*)
     static LoxSent sent[LX_TOTAL];
     LoxoneConfig c; uint32_t ver = 0;
     LoxSnap s;
-    uint32_t lastFull = 0, backoffUntil = 0, graceUntil = 0, lastPush = 0, lastProbe = 0, probeEvery = 0;
+    uint32_t lastFull = 0, backoffUntil = 0, graceUntil = 0, lastPush = 0, lastProbe = 0, probeEvery = 0, lastRoomTemp = 0;
     int switchSent = -1;   // -1 not pushed yet
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(200));
@@ -526,6 +559,7 @@ static void loxTask(void*)
             LoxLock l; c = loxCfg; ver = loxCfgVer;
             for (auto& x : sent) { x.done = false; x.refusedAt = 0; }
             switchSent = -1;
+            lastRoomTemp = 0;   // the room temperature at once
         }
         { LoxLock l; s = loxSnap; }
         if (loxJob && !loxJobBusy) {
@@ -535,6 +569,9 @@ static void loxTask(void*)
         }
         if (!s.valid || otaActive || WiFi.status() != WL_CONNECTED || !c.host.length()) continue;
         uint32_t now = millis();
+        // the room temperature for the stove, every minute (also without pushes; also while switched
+        // off: the value shows in the settings before it is used)
+        if (c.rtInput.length() && (!lastRoomTemp || now - lastRoomTemp >= 60000)) { lastRoomTemp = now | 1; loxPullRoomTemp(c); }
         if (!c.push) { loxMs = LXM_UNKNOWN; continue; }
         // the Miniserver: offline / not known -> ask every 10 s .. 60 s; online and no answer for
         // 60 s (no pushes) -> ask too: a restart is noticed and everything is sent again
@@ -876,7 +913,9 @@ void handleRouteLoxone()
 }
 
 // GET  /api/loxone/config -> settings (without the password), status, keys with their values
-// POST /api/loxone/config?host=&port=&user=&password=&interval=&push=&switch=&lang=&map=
+// POST /api/loxone/config?host=&port=&user=&password=&interval=&push=&switch=&lang=&map=&roomTemp=&roomTempInput=
+//      roomTemp: hand a room temperature to the stove (roomFeed.h); roomTempInput: the control the
+//      controller asks it from every minute (name or UUID), "" = sent to POST /api/roomtemp
 //      lang: texts (stateText, errText, warnText) auto (as the remote control) / nl / en
 //      only the given fields change; password "" keeps the stored one, "-" clears it;
 //      map = JSON object {"key":"virtual input"}, replaces the whole map
@@ -884,11 +923,16 @@ void handleRouteLoxone()
 static String loxApplyConfig(const LoxoneConfig& c, const char* who)
 {
     if (c.push && !c.host.length()) return "host is required for the pushes";
+    if (c.rtInput.length() && !c.host.length()) return "host is required to ask the room temperature";
     bool hostChanged = c.host != loxCfg.host;
     { LoxLock l; loxCfg = c; loxCfgVer++; }
     loxSaveConfig();
     if (hostChanged && spiffsMounted) { SPIFFS.remove(LOX_CTL_FILE); SPIFFS.remove(LOX_ROOMS_FILE); LoxLock l; loxControls = ""; }   // the list of another Miniserver
-    LOGI("loxone", "settings changed by %s: Miniserver %s, push %s", who, c.host.c_str(), c.push ? "on" : "off");
+    if (roomFeedEnabled != c.roomTemp) { roomFeedEnabled = c.roomTemp; planFeedDue(); }
+    roomFeedPull = c.rtInput.length() > 0;
+    strlcpy(rfInputName, c.rtInput.c_str(), sizeof(rfInputName));
+    rfPullError[0] = 0;
+    LOGI("loxone", "settings changed by %s: Miniserver %s, push %s, room temperature to the stove %s", who, c.host.c_str(), c.push ? "on" : "off", c.roomTemp ? "on" : "off");
     return "";
 }
 
@@ -910,6 +954,8 @@ void handleRouteLoxoneConfig()
         if (has("password")) { String p = wm.server->arg("password"); if (p == "-") c.pass = ""; else if (p.length()) c.pass = p; }
         if (has("interval")) portArg("interval", c.interval, 10, 3600);
         if (has("push")) boolArg("push", c.push);
+        if (has("roomTemp")) boolArg("roomTemp", c.roomTemp);
+        if (has("roomTempInput")) { c.rtInput = arg("roomTempInput"); if (c.rtInput.length() > 80) err = "roomTempInput: name too long"; }
         if (has("switch")) c.sw = arg("switch");
         if (has("lang")) { String l = arg("lang"); l.toLowerCase();
                            if (l == "auto") c.lang = 0; else if (l == "nl") c.lang = 1; else if (l == "en") c.lang = 2; else err = "lang must be auto / nl / en"; }
@@ -931,6 +977,8 @@ void handleRouteLoxoneConfig()
     json["switch"] = c.sw;
     json["lang"] = c.lang == 1 ? "nl" : c.lang == 2 ? "en" : "auto";
     json["langActive"] = loxDutch() ? "nl" : "en";   // the language of the texts now
+    json["roomTemp"] = c.roomTemp;
+    json["roomTempInput"] = c.rtInput;
     JsonObject m = json.createNestedObject("map");
     for (int i = 0; i < LX_TOTAL; i++) if (c.target[i].length()) m[LOX_KEYS[i].key] = c.target[i];
     JsonObject st = json.createNestedObject("status");
@@ -944,6 +992,7 @@ void handleRouteLoxoneConfig()
     if (loxLastOkMs) st["lastOkSecondsAgo"] = (now - loxLastOkMs) / 1000; else st["lastOkSecondsAgo"] = nullptr;
     if (lastErr.length()) { st["lastError"] = lastErr; st["lastErrorSecondsAgo"] = (now - loxLastErrMs) / 1000; }
     else { st["lastError"] = nullptr; st["lastErrorSecondsAgo"] = nullptr; }
+    roomFeedJson(st.createNestedObject("roomTemp"));   // the Loxone room temperature to the stove
     if (s.powerStable >= 0) st["switchState"] = s.powerStable ? "On" : "Off"; else st["switchState"] = nullptr;
     JsonArray keys = json.createNestedArray("keys");   // all keys, kind and current value
     for (int i = 0; i < LX_TOTAL; i++) {

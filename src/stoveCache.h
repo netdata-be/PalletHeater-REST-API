@@ -391,11 +391,15 @@ int      cachedRoomSource = pc::RS_UNKNOWN;
 uint32_t roomSourceSince  = 0;   // millis() of the last change
 static void roomSourceUpdate()
 {
-    int s = pc::roomSourceOf(ambTemp, ambTempStove, ambTempRemoteControl, cachedRoomSource);
+    // while it feeds, the stove takes 0x8F (verified 14/12/2026): with all readings equal that is
+    // the answer, not the previous one; only a room that clearly follows the stove sensor says otherwise
+    int s = pc::roomSourceOf(ambTemp, ambTempStove, ambTempRemoteControl,
+                             roomFeedActive() || cachedRoomSource == pc::RS_EXTERNAL ? pc::RS_REMOTE : cachedRoomSource);
+    if (s == pc::RS_REMOTE && roomFeedActive()) s = pc::RS_EXTERNAL;   // 0x8F holds the Loxone value (roomFeed.h)
     if (s == cachedRoomSource) return;
     if (cachedRoomSource != pc::RS_UNKNOWN)
         LOGI("stove", "room temperature now from the %s (%.1f C; stove sensor %.1f C, remote control %.1f C)",
-             s == pc::RS_REMOTE ? "remote control" : "stove's own sensor", ambTemp, ambTempStove, ambTempRemoteControl);
+             s == pc::RS_EXTERNAL ? "Loxone" : s == pc::RS_REMOTE ? "remote control" : "stove's own sensor", ambTemp, ambTempStove, ambTempRemoteControl);
     cachedRoomSource = s;
     roomSourceSince = millis();
 }
@@ -410,7 +414,8 @@ static bool gFan()
     bool c = readKeep(cachedHotForFan, ram, hotForFanAddr);
     return a && b && c;
 }
-static bool gRemoteSeen() { cachedRemoteControlLastSeen = getRemoteControlLastSeen(); return true; }
+// while the Loxone temperature is fed, the countdown is ours and the remote is not heard (roomFeed.h)
+static bool gRemoteSeen() { cachedRemoteControlLastSeen = roomFeedActive() ? -1 : getRemoteControlLastSeen(); return true; }
 // Level sensor every 5 s; the reserve counter with it while the sensor is not 0, the shut-down
 // countdown in the last phase only (the pellet reserve, docs/discovered-values.md)
 static bool gPellet()
@@ -512,8 +517,12 @@ static PlanGroup planGroups[] = {
     { "stove clock",         P_RARE,    300,  300,   gClock,         { E_(eepromTimeMinAddr), E_(eepromTimeHourAddr), E_(eepromDateDayAddr), E_(eepromDateMonthAddr), E_(eepromDateYearAddr), E_(eepromTimeDOWAddr), END_ } },
     { "brazier interval",    P_RARE,   1800, 1800,   gBrazierInterval, { E_(brazierIntervalAddr), END_ } },
     { "firmware / serial / language", P_STATIC, 43200, 43200, gStatic, { E_(languageAddr), END_ } },
+    // writes the Loxone room temperature while the remote is not heard (roomFeed.h); no bus traffic when off
+    { "room feed",           P_REGULAR,  10,   10,   gRoomFeed,      { END_ } },
 };
 static const int PLAN_N = sizeof(planGroups) / sizeof(planGroups[0]);
+static const int PLAN_FEED = PLAN_N - 1;      // "room feed" (last)
+static void planFeedDue() { planGroups[PLAN_FEED].due = true; }
 static const int PLAN_MENU = 4;               // index of "remote menu"
 static const int PLAN_TIMER0 = 16;            // index of "timer PR1" (6 in a row)
 static const int PLAN_ERRMEM = 22, PLAN_COUNTERS = 23;
@@ -681,7 +690,7 @@ long planTimerAgeS(int idx)
 // 24/11/2026 it read 20.5 C while the room (remote control) was 16 C. Text: "" = no warning.
 bool remoteSensorNotUsed()
 {
-    return planFullDone && cachedWirelessSensor == 1 && (cachedRoomSource == pc::RS_STOVE || cachedRemoteControlLastSeen < 0);
+    return planFullDone && cachedWirelessSensor == 1 && !roomFeedActive() && (cachedRoomSource == pc::RS_STOVE || cachedRemoteControlLastSeen < 0);
 }
 String remoteSensorWarningText(bool nl = false)   // nl: in Dutch (Loxone texts, loxone.h)
 {

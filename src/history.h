@@ -358,7 +358,7 @@ static void historyTick()
     s.t        = (uint32_t)t;
     s.room10   = (int16_t)(ambTemp * 10);
     s.stove10  = (int16_t)(ambTempStove * 10);
-    s.remote10 = (int16_t)(ambTempRemoteControl * 10);
+    s.remote10 = remoteTempKnown() ? (int16_t)(ambTempRemoteControl * 10) : pc::REMOTE_UNKNOWN10;   // unknown while the Loxone value is fed
     s.setpoint = (uint8_t)setPointTemp;
     s.fume     = fumesTemp;
     s.flame    = (int8_t)flamePower;
@@ -388,13 +388,14 @@ static void handleRouteHistoryWeek(int hours)
     bool first = true;
     auto row = [&](const pc::HourRecord& r) {
         if (r.t + 3600 <= since) return;
-        char line[176], fa[8], fna[8], aug[10], rpm[8];
+        char line[176], fa[8], fna[8], aug[10], rpm[8], rem[8];
+        if (r.remote10 == pc::REMOTE_UNKNOWN10) strcpy(rem, "null"); else snprintf(rem, sizeof(rem), "%.1f", r.remote10 / 10.0f);
         if (r.flameAct10 == 0xFF) strcpy(fa, "null"); else snprintf(fa, sizeof(fa), "%.1f", r.flameAct10 / 10.0f);
         if (r.fanAct10 == 0xFF) strcpy(fna, "null"); else snprintf(fna, sizeof(fna), "%.1f", r.fanAct10 / 10.0f);
         if (r.auger10 < 0) strcpy(aug, "null"); else snprintf(aug, sizeof(aug), "%.1f", r.auger10 / 10.0f);
         if (r.fumeRpm == 0xFFFF) strcpy(rpm, "null"); else snprintf(rpm, sizeof(rpm), "%u", r.fumeRpm);
-        snprintf(line, sizeof(line), "%s[%lu,%.1f,%.1f,%.1f,%u,%u,%u,%.1f,%s,%.1f,%s,%s,%s,%d,%u,%u]", first ? "" : ",",
-                 (unsigned long)r.t, r.room10 / 10.0f, r.stove10 / 10.0f, r.remote10 / 10.0f, r.setpoint, r.fume, r.fumeMax,
+        snprintf(line, sizeof(line), "%s[%lu,%.1f,%.1f,%s,%u,%u,%u,%.1f,%s,%.1f,%s,%s,%s,%d,%u,%u]", first ? "" : ",",
+                 (unsigned long)r.t, r.room10 / 10.0f, r.stove10 / 10.0f, rem, r.setpoint, r.fume, r.fumeMax,
                  r.flame10 / 10.0f, fa, r.fan10 / 10.0f, fna, aug, rpm, r.state, r.burnPct, r.n);
         out += line;
         first = false;
@@ -428,14 +429,15 @@ void handleRouteHistory()
         const HistSample& s = hist[(start + i) % HIST_SIZE];
         if (s.t < since) continue;
         char row[144];
-        char act[6], aug[10], rpm[8], fa[6], fp[6];
+        char act[6], aug[10], rpm[8], fa[6], fp[6], rem[8];
+        if (s.remote10 == pc::REMOTE_UNKNOWN10) strcpy(rem, "null"); else snprintf(rem, sizeof(rem), "%.1f", s.remote10 / 10.0f);
         if (s.fanPower == 0xFF) strcpy(fp, "null"); else snprintf(fp, sizeof(fp), "%u", s.fanPower);
         if (s.fanActual < 0) strcpy(fa, "null"); else snprintf(fa, sizeof(fa), "%d", s.fanActual);
         if (s.flameActual < 0) strcpy(act, "null"); else snprintf(act, sizeof(act), "%d", s.flameActual);
         if (s.fumeRpm == 0xFFFF) strcpy(rpm, "null"); else snprintf(rpm, sizeof(rpm), "%u", s.fumeRpm);
         if (s.auger10 < 0) strcpy(aug, "null"); else snprintf(aug, sizeof(aug), "%.1f", s.auger10 / 10.0f);
-        snprintf(row, sizeof(row), "%s[%lu,%.1f,%.1f,%.1f,%u,%u,%d,%d,%d,%s,%s,%s,%s,%s]", first ? "" : ",",
-                 (unsigned long)s.t, s.room10 / 10.0f, s.stove10 / 10.0f, s.remote10 / 10.0f,
+        snprintf(row, sizeof(row), "%s[%lu,%.1f,%.1f,%s,%u,%u,%d,%d,%d,%s,%s,%s,%s,%s]", first ? "" : ",",
+                 (unsigned long)s.t, s.room10 / 10.0f, s.stove10 / 10.0f, rem,
                  s.setpoint, s.fume, s.flame, s.state, s.fan, act, aug, rpm, fa, fp);
         out += row;
         first = false;
