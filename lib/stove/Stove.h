@@ -78,6 +78,13 @@ class Stove
     // The register's value read just before the last write (-1 = could not be read): the
     // "from" of the audit log (src/liveDebug.h). Valid in writeHook / skipHook.
     int lastBefore = -1;
+    // Why the last failed attempt failed (pc::BusResult: 1 - 3 no correct echo = interface / cable,
+    // 4 echo but no answer = the stove, 5 wrong answer); 0 after a success
+    volatile uint8_t lastFail = 0;
+    // Bus self-test: one read of RAM `address` without retries, the link state untouched. Returns a
+    // pc::BusResult (0 ok); rx / received: what came in, echoMs: time until the echo was complete
+    struct SelfTest { uint8_t result; uint8_t tx[2]; uint8_t rx[4]; int received; int value; uint32_t echoMs, totalMs; };
+    SelfTest selfTest(byte address = 0x21);
   private:
     HardwareSerial* StoveSerial;
     void drainRx();

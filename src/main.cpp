@@ -29,6 +29,7 @@
 
 
 #include "roomFeed.h"    // Loxone room temperature to the stove in place of the remote control
+#include "busSelfTest.h" // bus self-test: interface (echo) vs stove (answer), /api/bus/test
 #include "stoveCache.h"
 
 #include "buzzer.h"    // buzzer of the S3 board (BOARD_HAS_BUZZER); empty calls on the DevKit
@@ -187,6 +188,7 @@ static void registerRoutes()
     wm.server->on("/api/firmware", authed(handleRouteFirmware));
     wm.server->on("/update", HTTP_GET, crumbed(handleRouteUpdatePage));   // status page of an install from GitHub (public)
     wm.server->on("/api/log", authed(handleRouteLog));
+    wm.server->on("/api/bus/test", authed(handleRouteBusTest));
     wm.server->on("/api/busmon", authed(handleRouteBusmon));
     wm.server->on("/api/loglevel", authed(handleRouteLogLevel));
     wm.server->on("/api/audit", authed(handleRouteAudit));

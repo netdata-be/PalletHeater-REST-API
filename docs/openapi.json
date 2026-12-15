@@ -5136,6 +5136,27 @@
         ]
       }
     },
+    "/api/bus/test": {
+      "get": {
+        "summary": "Bus self-test",
+        "description": "One read of RAM 0x21 without retries (nothing written): the echo tells whether the interface works, the answer whether the stove answers.",
+        "tags": [
+          "Diagnostics"
+        ],
+        "responses": {
+          "200": {
+            "description": "The result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusSelfTest"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/loglevel": {
       "get": {
         "summary": "Log level per firmware module",
@@ -6866,6 +6887,20 @@
               "writesUnchanged": {
                 "type": "integer",
                 "description": "EEPROM writes left out: the register already held the value"
+              },
+              "problem": {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  "interface",
+                  "stove",
+                  "noise",
+                  null
+                ],
+                "description": "While the link is down: no correct echo (interface / cable), no answer (stove) or wrong answers (noise)"
+              },
+              "selfTest": {
+                "$ref": "#/components/schemas/BusSelfTest"
               }
             }
           },
@@ -8002,6 +8037,58 @@
             "type": "string",
             "nullable": true,
             "description": "Why the last request to the Miniserver failed"
+          }
+        }
+      },
+      "BusSelfTest": {
+        "type": "object",
+        "description": "Bus self-test (/api/bus/test)",
+        "properties": {
+          "result": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "ok",
+              "noAnswer",
+              "noEcho",
+              "echoWrong",
+              "echoShort",
+              "badAnswer",
+              null
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "interfaceOk": {
+            "type": "boolean",
+            "description": "The echo came back correctly"
+          },
+          "text": {
+            "type": "string"
+          },
+          "sent": {
+            "type": "string",
+            "example": "0021"
+          },
+          "received": {
+            "type": "string",
+            "example": "00212100"
+          },
+          "echoMs": {
+            "type": "integer",
+            "nullable": true
+          },
+          "value": {
+            "type": "integer",
+            "nullable": true
+          },
+          "t": {
+            "type": "integer",
+            "nullable": true
+          },
+          "secondsAgo": {
+            "type": "integer"
           }
         }
       }

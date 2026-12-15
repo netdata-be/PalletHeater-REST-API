@@ -1021,7 +1021,7 @@ const I18N = {
     device:"Device", apiDocs:"API docs", devicePage:"Device page", restart:"Restart", confirmRestart:"Restart the OpenPelletBridge controller?", restarting:"Restarting… the page reconnects automatically",
     turnOn:"Turn on", turnOff:"Turn off", confirmOff:"Turn the stove off?", powerOnSent:"Power on sent", powerOffSent:"Power off sent",
     failed:"{0} failed: {1}", updated:"Updated {0}", offline:"Offline", foldNoStove:"no answer from the stove", waiting:"Waiting for stove data…", stale:"Stove data {0} s old",
-    stoveOk:"Stove serial OK", stoveNoAnswer:"Stove serial: no answer", stoveUnknown:"Stove serial ?", connCtlTitle:"Controller: connection of this page with the OpenPelletBridge controller",
+    stoveOk:"Stove serial OK", stoveNoAnswer:"Stove serial: no answer", stoveNoEcho:"Stove serial: no echo (cable / interface)", stoveSilent:"Stove serial: the stove does not answer", busTest:"Bus self-test", busTestOk:"echo and answer OK", busTestSilent:"echo OK, no answer", busTestNoEcho:"no echo", busTestEcho:"echo after {0} ms", busTestRun:"Test", stoveUnknown:"Stove serial ?", connCtlTitle:"Controller: connection of this page with the OpenPelletBridge controller",
     connStoveTitle:"Stove: serial connection of the controller with the stove",
     roomSrc:"Room ({0})", srcRemote:"remote", srcStove:"stove", srcLabel:"Temperature source", srcRemoteLong:"Remote control sensor", srcStoveLong:"Stove sensor", srcExternalLong:"Loxone (in place of the remote)", unknown:"Unknown",
     notUpdated:"(not updated)", remoteStaleNote:"Dotted remote control line: its value was not used by the stove there (remote control not heard), so it is an old value.",
@@ -1236,7 +1236,7 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     device:"Toestel", apiDocs:"API-documentatie", devicePage:"Toestelpagina", restart:"Herstarten", confirmRestart:"De OpenPelletBridge-controller herstarten?", restarting:"Herstarten… de pagina maakt vanzelf opnieuw verbinding",
     turnOn:"Aanzetten", turnOff:"Uitzetten", confirmOff:"De kachel uitzetten?", powerOnSent:"Aanzetten verstuurd", powerOffSent:"Uitzetten verstuurd",
     failed:"{0} mislukt: {1}", updated:"Bijgewerkt {0}", offline:"Offline", foldNoStove:"geen antwoord van de kachel", waiting:"Wachten op gegevens van de kachel…", stale:"Gegevens {0} s oud",
-    stoveOk:"Kachel serieel OK", stoveNoAnswer:"Kachel serieel: geen antwoord", stoveUnknown:"Kachel serieel ?", connCtlTitle:"Controller: verbinding van deze pagina met de OpenPelletBridge-controller",
+    stoveOk:"Kachel serieel OK", stoveNoAnswer:"Kachel serieel: geen antwoord", stoveNoEcho:"Kachel serieel: geen echo (kabel / interface)", stoveSilent:"Kachel serieel: de kachel antwoordt niet", busTest:"Bus-zelftest", busTestOk:"echo en antwoord OK", busTestSilent:"echo OK, geen antwoord", busTestNoEcho:"geen echo", busTestEcho:"echo na {0} ms", busTestRun:"Testen", stoveUnknown:"Kachel serieel ?", connCtlTitle:"Controller: verbinding van deze pagina met de OpenPelletBridge-controller",
     connStoveTitle:"Kachel: seriële verbinding van de controller met de kachel",
     roomSrc:"Kamer ({0})", srcRemote:"afstandsbed.", srcStove:"kachel", srcLabel:"Temperatuurbron", srcRemoteLong:"Sensor afstandsbediening", srcStoveLong:"Sensor kachel", srcExternalLong:"Loxone (in plaats van de afstandsbediening)", unknown:"Onbekend",
     notUpdated:"(niet bijgewerkt)", remoteStaleNote:"Gestippelde lijn van de afstandsbediening: de kachel gebruikte haar waarde daar niet (afstandsbediening niet gehoord), het is dus een oude waarde.",
@@ -1474,7 +1474,9 @@ function renderStoveConn(d) {
   if (offline || !d) { setStoveConn("", t("stoveUnknown")); return; }
   const code = d.stoveState ? d.stoveState.stoveState : null, age = d.dataAge ? d.dataAge.fastSeconds : null;
   const linkDown = (d.serial && d.serial.linkUp === false) || code === -1;
-  if (linkDown) setStoveConn("err", t("stoveNoAnswer"));
+  // which side (firmware busSelfTest.h): no correct echo = interface / cable, echo without answer = the stove
+  const pb = d.serial && d.serial.problem;
+  if (linkDown) setStoveConn("err", t(pb === "interface" ? "stoveNoEcho" : pb === "stove" ? "stoveSilent" : "stoveNoAnswer"));
   else if (age === null || age === undefined) setStoveConn("", t("waiting"));
   else if (age > 30) setStoveConn("warn", t("stale", age));
   else setStoveConn("ok", t("stoveOk"));
@@ -1503,6 +1505,23 @@ function fillDl(el, rows) {
   }
 }
 // value with a small reset button behind it (counters)
+// Bus self-test (firmware busSelfTest.h): echo of the interface and the stove's answer, with a button to run it again
+function busTestCell(r) {
+  const sp = el("span", "");
+  if (r && r.result) {
+    sp.appendChild(pill(t(r.ok ? "busTestOk" : r.interfaceOk ? "busTestSilent" : "busTestNoEcho"), r.ok ? "ok" : "err"));
+    sp.append(" " + (r.echoMs != null ? t("busTestEcho", r.echoMs) + " · " : "") + t("secAgo", r.secondsAgo));
+    sp.title = r.text + " (" + r.sent + " → " + (r.received || "–") + ")";
+  } else sp.append("–");
+  const b = el("button", "mini", t("busTestRun")); b.type = "button";
+  b.onclick = async () => {
+    b.disabled = true;
+    try { const { data } = await api("GET", "/api/bus/test"); toast(t(data.ok ? "busTestOk" : data.interfaceOk ? "busTestSilent" : "busTestNoEcho") + ": " + data.text, !data.ok); }   // the row follows at the next status poll
+    catch (e) { toast(e.message, true); }
+    finally { b.disabled = false; }
+  };
+  sp.appendChild(b); return sp;
+}
 function withReset(value, onclick) {
   const sp = el("span", "", String(value)), b = el("button", "mini", t("reset"));
   b.type = "button"; b.onclick = onclick; sp.appendChild(b); return sp;
@@ -3321,6 +3340,7 @@ function render(s) {
                                                 : t("ctrlStartsVal", s.controller.bootCount, s.controller.crashCount), true]] : []),
     [t("serialErr"), s.serial ? withReset(s.serial.readErrors + " / " + s.serial.writeErrors + (s.serial.skipped ? " · " + t("serialSkipped", s.serial.skipped) : ""),
                                           () => resetCounters({ serial: true }, t("serialCounters"))) : "–", "d"], [t("retries"), s.serial ? s.serial.retries : "–", "d"],
+    [t("busTest"), busTestCell(s.serial && s.serial.selfTest), "d"],
   ]);
   applyFeatures();
   renderAlerts(); renderNext(); renderRemote(); renderParams();   // marks the current flame level

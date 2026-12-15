@@ -13,7 +13,7 @@ void getStatus()
     {
     //telnet.println("Get status called");
 
-    DynamicJsonDocument json(4608);   // grew with roomFan, pelletReserve, controller, pellets, PELLETS error (3584 overflowed 20/11/2026), board features / power
+    DynamicJsonDocument json(5120);   // grew with serial.selfTest (busSelfTest.h),  roomFan, pelletReserve, controller, pellets, PELLETS error (3584 overflowed 20/11/2026), board features / power
     json.clear();
     // Values never read from the stove since the start are null (not the firmware's
     // initial 0). Once read, the last known value stays; dataAge says how old it is.
@@ -203,6 +203,8 @@ void getStatus()
     obj_serial["writeErrors"] = stove.writeErrors;
     obj_serial["retries"]     = stove.retries;
     obj_serial["linkUp"]      = !stove.linkDown;     // false: the stove does not answer, bus commands fail at once
+    { const char* pb = busProblem(); if (pb) obj_serial["problem"] = pb; else obj_serial["problem"] = nullptr; }   // interface / stove / noise (busSelfTest.h)
+    busSelfTestJson(obj_serial.createNestedObject("selfTest"));
     obj_serial["skipped"]     = stove.skipped;       // commands refused while the link was down
     obj_serial["transactions"] = stove.transactions;
     obj_serial["writesUnchanged"] = stove.writesUnchanged;   // EEPROM writes left out: the value was already there

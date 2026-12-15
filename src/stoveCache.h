@@ -770,6 +770,7 @@ static void sensorTask(void* pvParameters)
     // lock every command would get 503 for good - restarts the controller (reason in liveLog.h).
     // Reset every round and before every register (planBeforeTx); waiting for the lock resets it too.
     if (esp_task_wdt_add(NULL) != ESP_OK) LOGW("sys", "sensor task: not watched by the task watchdog");
+    busSelfTestRun("start");   // interface and stove, once (busSelfTest.h)
     planLoadSettings();
     for (;;)
     {

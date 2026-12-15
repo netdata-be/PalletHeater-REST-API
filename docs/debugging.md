@@ -65,6 +65,26 @@ xtensa-esp32-elf-addr2line -pfiaC -e firmware.elf 0x400d1234 0x400d5678   # only
 
 **Restart reason.** `/api/state` → `controller.resetReason` says why the controller last started: the ESP32 reset reason (`power on`, `software restart`, `crash (panic)`, `task watchdog`, `brown-out (supply voltage dropped)`, …) plus, for a restart the firmware did itself, what caused it (`firmware update from GitHub`, `restart requested (web app / API)`, `WiFi switch reverted`, …). After a crash or watchdog reset it also says where the loop task was (a breadcrumb in RTC memory: the step of the main loop, or the web request being handled) and, for the task watchdog, how long that step had been running and which task was running on each CPU, e.g. `task watchdog – loop task was in: http GET /api/dump (for 5.2 s); running: CPU0 IDLE0, CPU1 loopTask`. `controller.bootCount` and `controller.crashCount` (starts after a crash, watchdog or brown-out) are kept in NVS. Metrics: `esp32_boot_count`, `esp32_crash_count`, `esp32_reset_info{reason="…"}`, `esp32_wifi_disconnects_total`. `/api/wifi` has `disconnects` (drops of a working connection since the start) and `lastDisconnect` (`reason`, `code`, `secondsAgo`).
 
+### Bus self-test
+
+`GET /api/bus/test` sends one read (RAM 0x21, no retries, nothing is written) and tells the interface from the stove. The bus is one wire: the controller hears its own bytes back (the echo, on the OpenPelletBridge board through both optocouplers), then the stove's answer. The controller also runs it once at every start (log: `bus self-test (start): …`); the result is in `/api/state` `serial.selfTest` and in the web app under *Device* (expert), with a button to run it again.
+
+```bash
+curl http://openpelletbridge.local/api/bus/test
+# {"result":"ok","ok":true,"interfaceOk":true,"text":"echo OK and the stove answers","sent":"0021","received":"00212100","echoMs":17,"value":0,"t":1797328502,"secondsAgo":0}
+```
+
+| `result` | Meaning |
+|---|---|
+| `ok` | echo and a valid answer |
+| `noAnswer` | echo OK, the stove does not answer (stove without power, wrong wires?) |
+| `noEcho` | nothing came back: interface or cable (not connected, optocoupler, polarity `BOARD_STOVE_UART_INVERT`) |
+| `echoWrong` | something else came back: line stuck or polarity wrong |
+| `echoShort` | the echo stopped halfway: a contact |
+| `badAnswer` | echo OK, the answer has a wrong checksum (noise) |
+
+`interfaceOk` is `true` when the echo came back correctly. `echoMs`: time until the echo was complete (2 bytes at 1200 baud 8N2 take ~18 ms). `received`: the raw bytes, the echo `0021` followed by the stove's checksum and value. While the link is down, `serial.problem` in `/api/state` says the same from the last failed command (`interface` / `stove` / `noise`), and the web app's header shows "no echo (cable / interface)" or "the stove does not answer".
+
 ## Network watchdog
 
 Every 10 s the controller sends a round of 3 pings (1 s apart) to the gateway. One lost ping

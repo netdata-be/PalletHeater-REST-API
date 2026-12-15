@@ -1,4 +1,5 @@
 #include "Stove.h"
+#include "pelletcore.h"   // pc::busCheck: echo / answer classification
 
 #define SERIAL_MODE SERIAL_8N2 // 8 data bits, parity none, 2 stop bits
 
@@ -36,8 +37,8 @@ static void appendDebugLog(const String& line)
     // that does not fit when memory is short is dropped. Was substring + move: with the heap
     // exhausted the move of a failed String crashed the SensorTask (30/11/2026).
     static const unsigned CAP = 3000;
-    if (stoveDebugBuffer.length() + line.length() + 1 > CAP) {
     DbgGuard g;
+    if (stoveDebugBuffer.length() + line.length() + 1 > CAP) {
         int cut = stoveDebugBuffer.indexOf('\n', stoveDebugBuffer.length() > 2000 ? stoveDebugBuffer.length() - 2000 : 0);
         if (cut >= 0) stoveDebugBuffer.remove(0, cut + 1); else stoveDebugBuffer.remove(0);
     }
@@ -106,7 +107,7 @@ int Stove::transact(const byte* tx, size_t txLen, byte* rx, size_t rxLen)
 // in a row and the link is down. Any answer brings it up again.
 void Stove::linkResult(bool ok)
 {
-    if (ok) { failedInRow = 0; linkDown = false; return; }
+    if (ok) { failedInRow = 0; linkDown = false; lastFail = 0; return; }
     if (failedInRow < 255) failedInRow++;
     if (failedInRow >= LINK_DOWN_AFTER) linkDown = true;
 }
@@ -114,20 +115,49 @@ void Stove::linkResult(bool ok)
 // Why did an attempt fail? The bus is one wire: the controller always hears its
 // own bytes back (echo), also when the stove does not answer. No (correct) echo
 // means the bus itself is not connected (cable / interface), not a stove timeout.
-static void failReason(char* out, size_t sz, const byte* tx, size_t txLen, const byte* rx, int received, size_t full)
+static uint8_t failReason(char* out, size_t sz, const byte* tx, size_t txLen, const byte* rx, int received, size_t full)
 {
     int n = received < 0 ? 0 : received;
-    size_t echoN = (size_t)n < txLen ? (size_t)n : txLen;
-    bool echoOk = (size_t)n >= txLen && memcmp(rx, tx, txLen) == 0;
-    if (n == 0) { snprintf(out, sz, "nothing received, no echo of TX: bus not connected (cable / interface?)"); return; }
-    if (!echoOk && memcmp(rx, tx, echoN) != 0) {
-        char got[24] = ""; for (int i = 0; i < n && i < 6; i++) snprintf(got + strlen(got), sizeof(got) - strlen(got), "%s%02X", i ? " " : "", rx[i]);
-        snprintf(out, sz, "no echo of TX (received %s): bus not connected or line stuck (cable / interface?)", got);
-        return;
+    pc::BusResult r = pc::busCheck(tx, txLen, rx, received, full);
+    switch (r) {
+        case pc::BUS_NO_ECHO: snprintf(out, sz, "nothing received, no echo of TX: bus not connected (cable / interface?)"); break;
+        case pc::BUS_ECHO_WRONG: {
+            char got[24] = ""; for (int i = 0; i < n && i < 6; i++) snprintf(got + strlen(got), sizeof(got) - strlen(got), "%s%02X", i ? " " : "", rx[i]);
+            snprintf(out, sz, "no echo of TX (received %s): bus not connected or line stuck (cable / interface?)", got);
+            break;
+        }
+        case pc::BUS_ECHO_SHORT: snprintf(out, sz, "echo incomplete (%d of %u bytes): bus not connected (cable / interface?)", n, (unsigned)txLen); break;
+        case pc::BUS_NO_ANSWER: snprintf(out, sz, "echo OK, the stove did not answer (%d of %u bytes)", n, (unsigned)full); break;
+        default: r = pc::BUS_BAD_ANSWER; snprintf(out, sz, "echo OK, answer with a wrong checksum (noise on the line?)"); break;
     }
-    if ((size_t)n < txLen) { snprintf(out, sz, "echo incomplete (%d of %u bytes): bus not connected (cable / interface?)", n, (unsigned)txLen); return; }
-    if ((size_t)n < full) { snprintf(out, sz, "echo OK, the stove did not answer (%d of %u bytes)", n, (unsigned)full); return; }
-    snprintf(out, sz, "echo OK, answer with a wrong checksum (noise on the line?)");
+    return r;
+}
+
+Stove::SelfTest Stove::selfTest(byte address)
+{
+    SelfTest t = {};
+    t.tx[0] = 0x00; t.tx[1] = address; t.value = -1;
+    if (beforeTx) beforeTx();
+    drainRx();
+    StoveSerial->setTimeout((sizeof(t.rx) * BYTE_TIME_US) / 1000UL + STOVE_LATENCY_MS);
+    uint32_t t0 = millis();
+    StoveSerial->write(t.tx, sizeof(t.tx));
+    t.received = StoveSerial->readBytes(t.rx, sizeof(t.tx));          // the echo first, timed
+    t.echoMs = millis() - t0;
+    if (t.received == (int)sizeof(t.tx)) t.received += StoveSerial->readBytes(t.rx + 2, sizeof(t.rx) - 2);
+    t.totalMs = millis() - t0;
+    esp_task_wdt_reset();
+    t.result = pc::busCheck(t.tx, sizeof(t.tx), t.rx, t.received, sizeof(t.rx));
+    if (t.result == pc::BUS_OK) {
+        if ((byte)(t.rx[2] - t.rx[3] - 0x00) == address) t.value = t.rx[3];
+        else t.result = pc::BUS_BAD_ANSWER;
+    }
+    char buf[120];
+    snprintf(buf, sizeof(buf), "SELFTEST RAM 0x%02X: %s, %d of 4 bytes, echo after %lu ms", address, pc::busResultName((pc::BusResult)t.result),
+             t.received, (unsigned long)t.echoMs);
+    appendDebugLog(buf);
+    delay(10);
+    return t;
 }
 
 int Stove::read(byte type, byte address)
@@ -164,7 +194,7 @@ int Stove::readTx(byte type, byte address)
         int received = transact(message, sizeof(message), rx, sizeof(rx));
         if (received != (int)sizeof(rx)) {
             char why[96];
-            failReason(why, sizeof(why), message, sizeof(message), rx, received, sizeof(rx));
+            lastFail = failReason(why, sizeof(why), message, sizeof(message), rx, received, sizeof(rx));
             snprintf(buf, sizeof(buf), "READ  ERR: %s 0x%02X attempt %u/%u: %s", type == 0x20 ? "EEPROM" : "RAM", address, attempt, MAX_ATTEMPTS, why);
             appendDebugLog(buf);
             strncpy(lastWhy, why, sizeof(lastWhy) - 1);
@@ -200,7 +230,7 @@ int Stove::readTx(byte type, byte address)
 
         {
             char why[96];
-            failReason(why, sizeof(why), message, sizeof(message), rx, received, sizeof(rx));
+            lastFail = failReason(why, sizeof(why), message, sizeof(message), rx, received, sizeof(rx));
             snprintf(buf, sizeof(buf), "READ  ERR: %s 0x%02X attempt %u/%u: %s", type == 0x20 ? "EEPROM" : "RAM", address, attempt, MAX_ATTEMPTS, why);
             appendDebugLog(buf);
             strncpy(lastWhy, why, sizeof(lastWhy) - 1);
@@ -253,7 +283,7 @@ bool Stove::write(byte type, byte address, byte value)
         int received = transact(message, sizeof(message), rx, sizeof(rx));
         if (received != (int)sizeof(rx)) {
             char why[96];
-            failReason(why, sizeof(why), message, sizeof(message), rx, received, sizeof(rx));
+            lastFail = failReason(why, sizeof(why), message, sizeof(message), rx, received, sizeof(rx));
             snprintf(buf, sizeof(buf), "WRITE ERR: %s 0x%02X = %u attempt %u/%u: %s", type == 0x20 ? "EEPROM" : "RAM", address, value, attempt, MAX_ATTEMPTS, why);
             appendDebugLog(buf);
             strncpy(lastWhy, why, sizeof(lastWhy) - 1);
@@ -286,6 +316,7 @@ bool Stove::write(byte type, byte address, byte value)
                  type == 0x20 ? "EEPROM" : "RAM", address, value, attempt, MAX_ATTEMPTS, address_resp, value_resp);
         appendDebugLog(buf);
         snprintf(lastWhy, sizeof(lastWhy), "the stove confirmed another address / value");
+        lastFail = pc::BUS_BAD_ANSWER;
         if (monitor) monitor(true, type, address, value, false, attempt, MAX_ATTEMPTS, message, sizeof(message), rx, sizeof(rx));
     }
 

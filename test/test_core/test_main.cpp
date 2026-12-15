@@ -677,6 +677,24 @@ static void test_pellet_cost()
     TEST_ASSERT_EQUAL_FLOAT(0, c.stockBags);                // never below 0
 }
 
+static void test_bus_check()
+{
+    const uint8_t tx[2] = { 0x00, 0x21 };
+    const uint8_t ok[4] = { 0x00, 0x21, 0x25, 0x04 };
+    const uint8_t bad[4] = { 0xFF, 0x21, 0x25, 0x04 };
+    TEST_ASSERT_EQUAL(pc::BUS_OK, pc::busCheck(tx, 2, ok, 4, 4));
+    TEST_ASSERT_EQUAL(pc::BUS_NO_ECHO, pc::busCheck(tx, 2, ok, 0, 4));
+    TEST_ASSERT_EQUAL(pc::BUS_NO_ECHO, pc::busCheck(tx, 2, ok, -1, 4));
+    TEST_ASSERT_EQUAL(pc::BUS_ECHO_WRONG, pc::busCheck(tx, 2, bad, 4, 4));
+    TEST_ASSERT_EQUAL(pc::BUS_ECHO_WRONG, pc::busCheck(tx, 2, bad, 1, 4));   // the first byte already wrong
+    TEST_ASSERT_EQUAL(pc::BUS_ECHO_SHORT, pc::busCheck(tx, 2, ok, 1, 4));
+    TEST_ASSERT_EQUAL(pc::BUS_NO_ANSWER, pc::busCheck(tx, 2, ok, 2, 4));     // echo, the stove silent
+    TEST_ASSERT_EQUAL(pc::BUS_NO_ANSWER, pc::busCheck(tx, 2, ok, 3, 4));
+    TEST_ASSERT_TRUE(pc::busInterfaceFault(pc::BUS_ECHO_SHORT));
+    TEST_ASSERT_FALSE(pc::busInterfaceFault(pc::BUS_NO_ANSWER));
+    TEST_ASSERT_EQUAL_STRING("noAnswer", pc::busResultName(pc::BUS_NO_ANSWER));
+}
+
 static void test_room_feed()
 {
     using F = pc::RoomFeed;
@@ -978,6 +996,7 @@ int main(int, char**)
     RUN_TEST(test_pellet_cost);
     RUN_TEST(test_room_source);
     RUN_TEST(test_room_feed);
+    RUN_TEST(test_bus_check);
     RUN_TEST(test_beep_presets);
     RUN_TEST(test_beep_player_steps);
     RUN_TEST(test_beep_player_repeat_and_priority);

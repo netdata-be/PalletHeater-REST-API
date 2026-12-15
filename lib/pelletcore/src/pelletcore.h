@@ -1084,4 +1084,31 @@ struct ButtonDecoder {
     uint32_t resetInMs(uint32_t now) const { return stage(now) == COUNTDOWN ? resetMs - (now - downAt) : 0; }
 };
 
+// ── Bus echo check ───────────────────────────────────────────────────────────
+// The Micronova bus is one wire: the controller hears every byte it sends back (the echo,
+// through the optocouplers on the OpenPelletBridge board), then the stove's 2 byte answer.
+// No (correct) echo = the bus or the interface is not working (cable, optocoupler, polarity),
+// an echo without an answer = the stove does not answer. tx: what was sent, rx: what came in
+// (received bytes, -1 = none), full: tx + answer length.
+enum BusResult : uint8_t { BUS_OK = 0, BUS_NO_ECHO = 1, BUS_ECHO_WRONG = 2, BUS_ECHO_SHORT = 3, BUS_NO_ANSWER = 4, BUS_BAD_ANSWER = 5 };
+inline BusResult busCheck(const uint8_t* tx, size_t txLen, const uint8_t* rx, int received, size_t full)
+{
+    size_t n = received < 0 ? 0 : (size_t)received;
+    if (n == 0) return BUS_NO_ECHO;
+    size_t echoN = n < txLen ? n : txLen;
+    if (memcmp(rx, tx, echoN) != 0) return BUS_ECHO_WRONG;
+    if (n < txLen) return BUS_ECHO_SHORT;
+    if (n < full) return BUS_NO_ANSWER;
+    return BUS_OK;   // complete; whether the answer is valid is the caller's check (checksum)
+}
+// the interface / cable (no correct echo) rather than the stove
+inline bool busInterfaceFault(BusResult r) { return r == BUS_NO_ECHO || r == BUS_ECHO_WRONG || r == BUS_ECHO_SHORT; }
+inline const char* busResultName(BusResult r)
+{
+    switch (r) {
+        case BUS_OK: return "ok"; case BUS_NO_ECHO: return "noEcho"; case BUS_ECHO_WRONG: return "echoWrong";
+        case BUS_ECHO_SHORT: return "echoShort"; case BUS_NO_ANSWER: return "noAnswer"; default: return "badAnswer";
+    }
+}
+
 } // namespace pc
