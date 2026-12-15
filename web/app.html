@@ -228,6 +228,9 @@ details.tbl th:first-child,details.tbl td:first-child{text-align:left}
 .lcd .fld.sm{font-size:14px}
 .lcd .inv{background:var(--lcd-ink);color:var(--lcd);padding:0 2px;border-radius:2px}
 .lcd.list{padding-top:3px}
+.lcd.offline{display:flex;flex-direction:column;justify-content:center;opacity:.75}
+.lcd.offline .big{margin-top:0;letter-spacing:.08em}
+.lcd.offline .mid{margin-top:6px;text-transform:none}
 .lcd.list .ttl{margin:0 0 2px;font-size:11px}
 .lcd .li.sm{font-size:10px;letter-spacing:-.04em}
 .lcd .li{font-size:11.5px;line-height:1.38;white-space:pre}
@@ -765,6 +768,8 @@ button.mini{padding:1px 8px;font-size:11px;font-weight:550;border-radius:7px;mar
       <label><span data-i="mqttUser"></span><input id="lxUser" spellcheck="false" autocomplete="off"></label>
       <label><span data-i="mqttPass"></span><input id="lxPass" type="password" autocomplete="new-password"></label>
       <label><span data-i="loxPush"></span><input type="checkbox" id="lxPush"></label>
+      <label style="grid-column:1/-1"><span data-i="loxRoomTemp"></span><input type="checkbox" id="lxRoomTemp"><small class="muted" data-i="loxRoomTempNote"></small></label>
+      <label style="grid-column:1/-1"><span data-i="loxRtInput"></span><input id="lxRtInput" list="lxCtls" spellcheck="false" placeholder="–"><small class="muted" id="lxRtInputName"></small></label>
       <label><span data-i="loxInterval"></span><input id="lxInterval" type="number" min="10" max="3600" placeholder="60"></label>
       <label><span data-i="loxLang"></span><select id="lxLang"><option value="auto" data-i="loxLangAuto"></option><option value="nl">Nederlands</option><option value="en">English</option></select></label>
       <div class="loxdisc"><button type="button" id="lxDiscover" data-i="loxDiscover"></button><span class="muted" id="lxDiscInfo"></span></div>
@@ -954,7 +959,10 @@ const I18N = {
     auditTitle:"Audit log", auditRefresh:"Refresh", auditInfo:"{0} writes since the start; the last {1} are kept (in memory, lost at a restart).", auditEmpty:"No writes to the stove since the start.",
     auditWhen:"When", auditBy:"By", auditReg:"Register", auditChange:"Change", auditResult:"Result", auditOk:"written", auditFail:"failed", auditNone:"Not available (older firmware)",
     h_audit:"Every write to the stove since the controller started (the last 60, kept in memory): when, who (web app or API with the client's address, Loxone, MQTT, telnet, Bluetooth, a timer of the controller), the register, its value before and after (with what it means) and whether the stove confirmed it. A write of a value the register already held is left out of the stove and of this log (counted in /api/state serial.writesUnchanged). GET /api/audit.",
-    loxTest:"Test", loxPort:"Port (web service)", loxInterval:"Heartbeat (s)", loxPush:"Web service push",
+    loxTest:"Test", loxPort:"Port (web service)", loxInterval:"Heartbeat (s)", loxPush:"Web service push", loxRoomTemp:"Room temperature from Loxone to the stove",
+    loxRoomTempNote:"While the remote control is not heard, the stove regulates on a room temperature from Loxone. Stops when the remote is back or no value came for 3 minutes (asked) / 20 minutes (sent by Loxone).",
+    loxRtInput:"Ask the room temperature from", loxRtFrom:"Asked from (every minute)",
+    loxRoomTempRow:"Room temperature to the stove", loxRtActive:"in use", loxRtRemote:"remote control regulates", loxRtNoValue:"no value from Loxone", loxRtWaiting:"waits until the remote is silent for 4 min", loxRtUrl:"Virtual output", loxRtToStove:"stove gets {0}", loxRoomTempShort:"Room temperature Loxone", loxRtNotUsed:"not used",
     loxDiscover:"Read inputs from the Miniserver", loxDiscBusy:"Reading the structure file of the Miniserver…", loxDiscDone:"{0} controls read – type part of a name, room or type in a field to search", loxDiscTrunc:" (not all: no more space on the controller – type the names of the others)",
     loxSwitch:"Switch that follows on / off (name or UUID; empty = none)", loxMapNote:"Per value the virtual input that receives it: name or UUID (after reading the inputs: type to search and pick), empty = not sent. Use a Virtual Text Input for the text values. Events go at once, slow values (temperatures, kg, hours) at most every 60 s after a real difference, and everything again every 5 min.",
     loxOk:"working", loxErr:"error", loxPushRow:"Web service", loxPushCount:"{0} pushes, {1} refused", loxTargets:"Inputs", loxSwitchShort:"switch", loxHttp:"HTTP input (URL)",
@@ -1015,10 +1023,10 @@ const I18N = {
     failed:"{0} failed: {1}", updated:"Updated {0}", offline:"Offline", foldNoStove:"no answer from the stove", waiting:"Waiting for stove data…", stale:"Stove data {0} s old",
     stoveOk:"Stove serial OK", stoveNoAnswer:"Stove serial: no answer", stoveUnknown:"Stove serial ?", connCtlTitle:"Controller: connection of this page with the OpenPelletBridge controller",
     connStoveTitle:"Stove: serial connection of the controller with the stove",
-    roomSrc:"Room ({0})", srcRemote:"remote", srcStove:"stove", srcLabel:"Temperature source", srcRemoteLong:"Remote control sensor", srcStoveLong:"Stove sensor", unknown:"Unknown",
+    roomSrc:"Room ({0})", srcRemote:"remote", srcStove:"stove", srcLabel:"Temperature source", srcRemoteLong:"Remote control sensor", srcStoveLong:"Stove sensor", srcExternalLong:"Loxone (in place of the remote)", unknown:"Unknown",
     notUpdated:"(not updated)", remoteStaleNote:"Dotted remote control line: its value was not used by the stove there (remote control not heard), so it is an old value.",
     roomTemp:"Room temperature", stoveSensor:"Stove sensor", remoteSensor:"Remote control sensor", fumeFan:"Fume fan", auger:"Auger speed",
-    pelletLevel:"Pellet level", low:"Low", ok:"OK", remoteSeen:"Remote last seen", secAgo:"{0} s ago", waterPres:"Water pressure", waterTemp:"Water temperature",
+    pelletLevel:"Pellet level", low:"Low", ok:"OK", remoteSeen:"Remote last seen", secAgo:"{0} s ago", lcdOffline:"remote control not heard", lcdOfflineLox:"not heard – stove uses Loxone {0}", remoteNotHeardLox:"not heard – the controller gives the stove {0} from Loxone", waterPres:"Water pressure", waterTemp:"Water temperature",
     fw:"Stove firmware", serial:"Serial number (MATR)", starts:"Number of starts", hours:"Working hours", service:"Hours since service", uptime:"Controller uptime", serialErr:"Serial errors (read / write)", retries:"Serial retries",
     menu:"Menu", selParam:"Selected parameter", remoteValue:"Value on the remote", language:"Language", mainScreen:"Main screen", none:"none",
     aAlarm:"Alarm: {0}", aAlarmSub:"Check the stove display and the error memory.", aNoAnswer:"The stove does not answer on the serial bus",
@@ -1093,7 +1101,7 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     h_clock:"The chrono timers use the stove clock, including the day of the week. The stove has no daylight saving time: set the clock again after the change.",
     h_errors:"The last 5 safety warnings stored by the stove (HOUR COUNTER MEMORY › MEM-AL). Deleting only clears this memory. Only restart the stove after the cause has been found and solved.",
     h_wireless:"INSTELL WIRELESS switches the optional external wireless temperature sensor on or off. Which sensor the stove regulates on is chosen in MULTICOMFORT (remote control, stove or wireless). Without contact with the remote or sensor for more than 4 minutes, the stove uses its own sensor.",
-    h_roomSrc:"Derived from the readings: the room temperature the stove uses equals the sensor shown. The MULTICOMFORT setting itself cannot be read yet.",
+    h_roomSrc:"Derived from the readings: the room temperature the stove uses equals the sensor shown. The MULTICOMFORT setting itself cannot be read yet. Loxone: the controller hands the stove the Loxone room temperature in place of the remote control (Loxone card).",
     eh_32:"One of these safety devices tripped: pressure switch, door sensor or pellet hopper lid sensor (lid open longer than about 60 s). The auger stops and the stove shuts down.\nYou can check:\n• Is the brazier clogged with pellets or combustion residue? Clean it.\n• Are the fire door and the ash pan properly closed?\n• Is the pellet hopper lid closed? Refill if needed and close it.\nDealer: blocked flue or too little draught, flue too long, worn door or flue seals, blocked or broken pressure gauge connector or silicone tube, faulty flue gas fan, auger motor, hopper sensor or electronic board. Strong wind or bad weather can also trip the pressure switch.",
     eh_64:"Pressure switch fault at ignition; the stove shuts down.\nDealer: faulty pressure switch, chimney draws too hard or bad weather, faulty auger motor.",
     eh_16:"The temperature inside the stove exceeded the limit and the safety thermostat tripped; the auger stops and the stove shuts down.\nYou can check: use suitable pellets (A1, 6 mm, 10 – 30 mm long).\nDealer: blocked flue or too little draught, ventilation or heat dissipation problems (distances, ventilation, parameters, flue too long), faulty thermostat or electronic board. A thermostat with manual reset must be reset.",
@@ -1166,7 +1174,10 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     auditTitle:"Actielogboek", auditRefresh:"Vernieuwen", auditInfo:"{0} schrijfopdrachten sinds de start; de laatste {1} worden bijgehouden (in het geheugen, weg na een herstart).", auditEmpty:"Nog geen schrijfopdrachten naar de kachel sinds de start.",
     auditWhen:"Wanneer", auditBy:"Door", auditReg:"Register", auditChange:"Wijziging", auditResult:"Resultaat", auditOk:"geschreven", auditFail:"mislukt", auditNone:"Niet beschikbaar (oudere firmware)",
     h_audit:"Elke schrijfopdracht naar de kachel sinds de controller startte (de laatste 60, in het geheugen): wanneer, door wie (webapp of API met het adres van de client, Loxone, MQTT, telnet, Bluetooth, een timer van de controller), het register, de waarde ervoor en erna (met de betekenis) en of de kachel ze bevestigde. Een waarde die al in het register stond, wordt niet naar de kachel geschreven en staat niet in dit logboek (geteld in /api/state serial.writesUnchanged). GET /api/audit.",
-    loxTest:"Test", loxPort:"Poort (webservice)", loxInterval:"Heartbeat (s)", loxPush:"Webservice-push",
+    loxTest:"Test", loxPort:"Poort (webservice)", loxInterval:"Heartbeat (s)", loxPush:"Webservice-push", loxRoomTemp:"Kamertemperatuur van Loxone naar de kachel",
+    loxRoomTempNote:"Zolang de afstandsbediening niet gehoord wordt, regelt de kachel op een kamertemperatuur van Loxone. Stopt wanneer de afstandsbediening terug is of er 3 minuten (opgevraagd) / 20 minuten (door Loxone gestuurd) geen waarde kwam.",
+    loxRtInput:"Kamertemperatuur opvragen van", loxRtFrom:"Opgevraagd van (elke minuut)",
+    loxRoomTempRow:"Kamertemperatuur naar kachel", loxRtActive:"in gebruik", loxRtRemote:"afstandsbediening regelt", loxRtNoValue:"geen waarde van Loxone", loxRtWaiting:"wacht tot de afstandsbediening 4 min stil is", loxRtUrl:"Virtuele uitgang", loxRtToStove:"kachel krijgt {0}", loxRoomTempShort:"Kamertemperatuur Loxone", loxRtNotUsed:"niet gebruikt",
     loxDiscover:"Ingangen ophalen uit de Miniserver", loxDiscBusy:"Structuurbestand van de Miniserver ophalen…", loxDiscDone:"{0} bedieningselementen gelezen – typ een deel van een naam, ruimte of type in een veld om te zoeken", loxDiscTrunc:" (niet alle: geen plaats meer op de controller – typ de namen van de andere)",
     loxSwitch:"Schakelaar die aan / uit volgt (naam of UUID; leeg = geen)", loxMapNote:"Per waarde de virtuele ingang die ze krijgt: naam of UUID (na het ophalen van de ingangen: typ om te zoeken en kies), leeg = niet versturen. Gebruik een virtuele tekstingang voor de tekstwaarden. Gebeurtenissen gaan meteen, trage waarden (temperaturen, kg, uren) hoogstens elke 60 s na een echt verschil, en alles opnieuw elke 5 min.",
     loxOk:"werkt", loxErr:"fout", loxPushRow:"Webservice", loxPushCount:"{0} pushes, {1} geweigerd", loxTargets:"Ingangen", loxSwitchShort:"schakelaar", loxHttp:"HTTP-ingang (URL)",
@@ -1227,10 +1238,10 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     failed:"{0} mislukt: {1}", updated:"Bijgewerkt {0}", offline:"Offline", foldNoStove:"geen antwoord van de kachel", waiting:"Wachten op gegevens van de kachel…", stale:"Gegevens {0} s oud",
     stoveOk:"Kachel serieel OK", stoveNoAnswer:"Kachel serieel: geen antwoord", stoveUnknown:"Kachel serieel ?", connCtlTitle:"Controller: verbinding van deze pagina met de OpenPelletBridge-controller",
     connStoveTitle:"Kachel: seriële verbinding van de controller met de kachel",
-    roomSrc:"Kamer ({0})", srcRemote:"afstandsbed.", srcStove:"kachel", srcLabel:"Temperatuurbron", srcRemoteLong:"Sensor afstandsbediening", srcStoveLong:"Sensor kachel", unknown:"Onbekend",
+    roomSrc:"Kamer ({0})", srcRemote:"afstandsbed.", srcStove:"kachel", srcLabel:"Temperatuurbron", srcRemoteLong:"Sensor afstandsbediening", srcStoveLong:"Sensor kachel", srcExternalLong:"Loxone (in plaats van de afstandsbediening)", unknown:"Onbekend",
     notUpdated:"(niet bijgewerkt)", remoteStaleNote:"Gestippelde lijn van de afstandsbediening: de kachel gebruikte haar waarde daar niet (afstandsbediening niet gehoord), het is dus een oude waarde.",
     roomTemp:"Kamertemperatuur", stoveSensor:"Sensor kachel", remoteSensor:"Sensor afstandsbediening", fumeFan:"Rookgasventilator", auger:"Schroef",
-    pelletLevel:"Pelletniveau", low:"Laag", ok:"OK", remoteSeen:"Afstandsbed. laatst gezien", secAgo:"{0} s geleden", waterPres:"Waterdruk", waterTemp:"Watertemperatuur",
+    pelletLevel:"Pelletniveau", low:"Laag", ok:"OK", remoteSeen:"Afstandsbed. laatst gezien", secAgo:"{0} s geleden", lcdOffline:"afstandsbediening niet gehoord", lcdOfflineLox:"niet gehoord – kachel gebruikt Loxone {0}", remoteNotHeardLox:"niet gehoord – de controller geeft de kachel {0} van Loxone", waterPres:"Waterdruk", waterTemp:"Watertemperatuur",
     fw:"Firmware kachel", serial:"Serienummer (MATR)", starts:"Aantal starts", hours:"Werkuren", service:"Uren sinds onderhoud", uptime:"Uptime controller", serialErr:"Seriële fouten (lezen / schrijven)", retries:"Seriële herhalingen",
     menu:"Menu", selParam:"Geselecteerde parameter", remoteValue:"Waarde op de afstandsbediening", language:"Taal", mainScreen:"Hoofdscherm", none:"geen",
     aAlarm:"Alarm: {0}", aAlarmSub:"Kijk op het display van de kachel en in het foutgeheugen.", aNoAnswer:"De kachel antwoordt niet op de seriële bus",
@@ -1305,7 +1316,7 @@ pelLeft:"Pellets in de bak", pelLearning:"wordt gemeten: vul bij bij het pellet-
     h_clock:"De chrono-timers gebruiken de klok van de kachel, ook de dag van de week. De kachel kent geen zomer-/wintertijd: zet de klok na de overgang opnieuw gelijk.",
     h_errors:"De laatste 5 veiligheidswaarschuwingen die de kachel bewaart (UURTELLER GEHEUGEN › MEM-AL). Verwijderen wist alleen dit geheugen. Start de kachel pas opnieuw als de oorzaak gevonden en opgelost is.",
     h_wireless:"INSTELL WIRELESS schakelt de optionele externe wireless temperatuursensor in of uit. Op welke sensor de kachel regelt, kies je in MULTICOMFORT (afstandsbediening, kachel of wireless). Heeft de kachel langer dan 4 minuten geen contact met de afstandsbediening of sensor, dan gebruikt ze haar eigen sensor.",
-    h_roomSrc:"Afgeleid uit de metingen: de kamertemperatuur die de kachel gebruikt, is gelijk aan de getoonde sensor. De instelling MULTICOMFORT zelf kan nog niet uitgelezen worden.",
+    h_roomSrc:"Afgeleid uit de metingen: de kamertemperatuur die de kachel gebruikt, is gelijk aan de getoonde sensor. De instelling MULTICOMFORT zelf kan nog niet uitgelezen worden. Loxone: de controller geeft de kachel de kamertemperatuur van Loxone in plaats van de afstandsbediening (Loxone-kaart).",
     eh_32:"Een van deze beveiligingen is ingeschakeld: drukregelaar, sensor geopende deur of sensor deksel pellettank (deksel langer dan ongeveer 60 s open). De schroef stopt en de kachel schakelt uit.\nZelf te controleren:\n• Is de brandkorf verstopt met pellets of verbrandingsresten? Maak hem schoon.\n• Zijn de deur van de vuurhaard en de aslade goed gesloten?\n• Is het deksel van de pellettank dicht? Vul eventueel bij en sluit het deksel.\nDealer: rookgasafvoer verstopt of te weinig trek, te lange rookgasafvoer, versleten afdichtingen van deur of rookgaskanaal, aansluitstuk of siliconenbuis van de drukmeter verstopt of kapot, rookgasafzuiger, schroefmotor, sensor op het reservoir of elektronische kaart defect. Ook harde wind of slecht weer kan de drukregelaar laten aanspreken.",
     eh_64:"Storing aan de drukschakelaar bij de ontsteking; de kachel schakelt uit.\nDealer: drukschakelaar defect, schoorsteen trekt te hard of slecht weer, schroefmotor defect.",
     eh_16:"De temperatuur in de kachel overschreed de limiet en de veiligheidsthermostaat sprak aan; de schroef stopt en de kachel schakelt uit.\nZelf te controleren: gebruik geschikte pellets (A1, 6 mm, 10 – 30 mm lang).\nDealer: rookgasafvoer verstopt of te weinig trek, problemen met ventilatie of warmteafvoer (afstanden, verluchting, parameters, te lange afvoer), thermostaat of elektronische kaart defect. Een thermostaat met handmatige reset moet gereset worden.",
@@ -1432,6 +1443,13 @@ async function write(label, method, path, params, body) {
     return r.data;
   } catch (e) { toast(t("failed", label, e.message), true); throw e; }
   finally { busy--; setTimeout(poll, 800); }
+}
+// remote control last seen; while the controller hands over the Loxone temperature (roomFeed.h) the
+// contact countdown is its own, so say that instead of a time
+function remoteSeenText(s) {
+  const ext = s.temperatures && s.temperatures.external;
+  if (ext && ext.active) return t("remoteNotHeardLox", fmtTemp(ext.toStove, 1));
+  return s.RemoteControlLastSeen != null && s.RemoteControlLastSeen >= 0 ? t("secAgo", s.RemoteControlLastSeen) : "–";
 }
 function fmtTemp(v, digits) {
   if (v === undefined || v === null || isNaN(v)) return "–";
@@ -2729,7 +2747,7 @@ function loxCtlName(v) {
 function loxRemember(rows) { for (const r of rows || []) { loxKnown.set(r[2], r); if (!loxKnown.has(r[0])) loxKnown.set(r[0], r); } }
 // the names of the inputs already set (UUIDs are not readable)
 async function loxResolve() {
-  const vals = [...$("lxMap").querySelectorAll("input")].map(i => i.value.trim()).concat($("lxSwitch").value.trim()).filter(v => v && !loxKnown.has(v));
+  const vals = [...$("lxMap").querySelectorAll("input")].map(i => i.value.trim()).concat($("lxSwitch").value.trim(), $("lxRtInput").value.trim()).filter(v => v && !loxKnown.has(v));
   if (!vals.length || !loxCount) return;
   try {
     const r = (await api("GET", "/api/loxone/controls", { ids: [...new Set(vals)].slice(0, 50).join(",") })).data;
@@ -2741,6 +2759,7 @@ async function loxResolve() {
 function refreshLoxNames() {
   $("lxMap").querySelectorAll("input").forEach(i => i.oninput && i.loxName());
   $("lxSwitchName").textContent = loxCtlName($("lxSwitch").value.trim());
+  $("lxRtInputName").textContent = loxCtlName($("lxRtInput").value.trim());
 }
 // search while typing: the matches go into the one datalist the fields share
 let loxSearchTimer = 0, loxSearchSeq = 0;
@@ -2775,6 +2794,21 @@ function renderLox() {
   rows.push([t("loxPushRow"), c.push ? t("loxPushCount", s.pushes ?? 0, s.pushFailed ?? 0) : t("off")]);
   const n = Object.keys(c.map || {}).length;
   rows.push([t("loxTargets"), n + (c.switch ? " + " + t("loxSwitchShort") : "")]);
+  {   // room temperature from Loxone to the stove (firmware roomFeed.h, POST /api/roomtemp)
+    const r = s.roomTemp || {};
+    const val = r.value != null ? fmtTemp(r.value, 1) + (r.toStove != null && Math.abs(r.toStove - r.value) > 0.01 ? " (" + t("loxRtToStove", fmtTemp(r.toStove, 1)) + ")" : "") + (r.ageSeconds != null ? " · " + t("loxAgo", r.ageSeconds) : "") : t("loxRtNoValue");
+    let cell = t("off") + (c.roomTempInput && r.value != null ? " · " + val : "");
+    if (c.roomTemp) {
+      cell = el("span");
+      cell.append(r.state === "active" ? pill(t("loxRtActive"), "ok") : pill(t(r.state === "remote" ? "loxRtRemote" : r.state === "noValue" ? "loxRtNoValue" : "loxRtWaiting"), ""));
+      if (r.state === "active" || r.value != null) cell.append(" " + val);
+    }
+    rows.push([t("loxRoomTempRow"), cell]);
+    if (c.roomTempInput) {
+      rows.push([t("loxRtFrom"), loxCtlName(c.roomTempInput) || c.roomTempInput]);
+      if (r.error) rows.push([t("mqttLastError"), r.error]);
+    } else if (c.roomTemp) rows.push([t("loxRtUrl"), "POST http://" + location.hostname + "/api/roomtemp?value=<v.1>", true]);
+  }
   if (c.langActive) rows.push([t("loxLangNow"), (c.langActive === "nl" ? "Nederlands" : "English") + (c.lang === "auto" ? " (" + t("loxLangAuto").toLowerCase() + ")" : ""), true]);
   if (s.lastError) rows.push([t("mqttLastError"), s.lastError + " (" + t("loxAgo", s.lastErrorSecondsAgo) + ")"]);
   rows.push([t("loxHttp"), "http://" + location.hostname + "/api/loxone", true], ["seq", String(s.seq ?? "–"), true]);
@@ -2804,7 +2838,7 @@ function fillLoxForm() {
   $("lxHost").value = c.host || ""; $("lxPort").value = c.port || 80; $("lxUser").value = c.user || "";
   $("lxPass").value = ""; $("lxPass").placeholder = c.passwordSet ? t("mqttPassKeep") : "";
   $("lxInterval").value = c.interval || 60; $("lxLang").value = c.lang || "auto";
-  $("lxPush").checked = !!c.push; $("lxSwitch").value = c.switch || ""; $("lxSwitchName").textContent = loxCtlName(c.switch || "");
+  $("lxPush").checked = !!c.push; $("lxRoomTemp").checked = !!c.roomTemp; $("lxRtInput").value = c.roomTempInput || ""; $("lxRtInputName").textContent = loxCtlName(c.roomTempInput || ""); $("lxSwitch").value = c.switch || ""; $("lxSwitchName").textContent = loxCtlName(c.switch || "");
   buildLoxMap();
   // controls read before (kept on the controller): search and names right away
   api("GET", "/api/loxone/controls").then(r => { const d = r.data || {}; loxCount = d.ok ? d.count || 0 : 0; loxCtlInfo(d); loxResolve(); }).catch(() => {});
@@ -2820,7 +2854,7 @@ async function saveLox(label) {
   const map = {};
   $("lxMap").querySelectorAll("input").forEach(i => { const v = i.value.trim(); if (v) map[i.dataset.key] = v; });
   const p = { host, port: $("lxPort").value || 80, user: $("lxUser").value.trim(),
-              interval: $("lxInterval").value || 60, lang: $("lxLang").value, push, switch: $("lxSwitch").value.trim(), map: JSON.stringify(map) };
+              interval: $("lxInterval").value || 60, lang: $("lxLang").value, push, roomTemp: $("lxRoomTemp").checked, roomTempInput: $("lxRtInput").value.trim(), switch: $("lxSwitch").value.trim(), map: JSON.stringify(map) };
   if ($("lxPass").value) p.password = $("lxPass").value;
   lox = await write(label, "POST", "/api/loxone/config", p);
   $("lxPass").value = ""; $("lxPass").placeholder = lox.passwordSet ? t("mqttPassKeep") : "";
@@ -2839,6 +2873,7 @@ async function loxJob(path) {
 $("loxEdit").onclick = () => { const f = $("loxForm"); f.hidden = !f.hidden; if (!f.hidden) fillLoxForm(); };
 $("lxCancel").onclick = () => { $("loxForm").hidden = true; };
 $("lxSwitch").oninput = () => { $("lxSwitchName").textContent = loxCtlName($("lxSwitch").value.trim()); loxSearch($("lxSwitch")); };
+$("lxRtInput").oninput = () => { $("lxRtInputName").textContent = loxCtlName($("lxRtInput").value.trim()); loxSearch($("lxRtInput")); };
 $("loxForm").onsubmit = async e => {
   e.preventDefault();
   try { await saveLox(t("loxSaved")); $("loxForm").hidden = true; } catch (_) {}
@@ -3175,7 +3210,7 @@ function render(s) {
     : (s.RemoteControlLastSeen != null && s.RemoteControlLastSeen >= 0 && tp.room === tp.remoteControl) ? "remote"
     : tp.room === tp.stove ? "stove" : tp.room === tp.remoteControl ? "remote" : null;
   $("tRoom").textContent = fmtTemp(tp.room);
-  $("tRoomLbl").textContent = src === "remote" ? t("roomSrc", t("srcRemote")) : src === "stove" ? t("roomSrc", t("srcStove")) : t("room");
+  $("tRoomLbl").textContent = src === "external" ? t("roomSrc", "Loxone") : src === "remote" ? t("roomSrc", t("srcRemote")) : src === "stove" ? t("roomSrc", t("srcStove")) : t("room");
   $("tFume").textContent = fmtTemp(tp.fume);
   $("tSet").textContent = fmtTemp(spPending !== null ? spPending : tp.setPoint);
   if (spPending === null) $("spVal").textContent = fmtTemp(tp.setPoint);
@@ -3210,14 +3245,18 @@ function render(s) {
   qualityHints();
   $("beep").checked = !!s.stoveBeepEnabled;
 
-  const SRC = { remote: t("srcRemoteLong"), stove: t("srcStoveLong") };
+  const SRC = { remote: t("srcRemoteLong"), stove: t("srcStoveLong"), external: t("srcExternalLong") };
   const WS = { on: t("on"), off: t("off") };
   const rows = [
     [withHelp(t("srcDerived"), "h_roomSrc"), SRC[src] || t("unknown")],
     [withHelp(t("wirelessLabel"), "h_wireless"), WS[s.wirelessSensor] || t("unknown"), true],
     [t("roomTemp"), fmtTemp(tp.room)],
     [t("stoveSensor"), fmtTemp(tp.stove)],
-    [t("remoteSensor"), fmtTemp(tp.remoteControl)],
+    // while the Loxone temperature is fed, 0x8F holds that value, not the remote's: unknown then
+    [t("remoteSensor"), tp.external && tp.external.active ? "–" : fmtTemp(tp.remoteControl)],
+    ...(tp.external && tp.external.enabled && tp.external.value != null ? [[t("loxRoomTempShort"), fmtTemp(tp.external.value, 1)
+      + (tp.external.toStove != null && Math.abs(tp.external.toStove - tp.external.value) > 0.01 ? " (" + t("loxRtToStove", fmtTemp(tp.external.toStove, 1)) + ")" : "")
+      + (tp.external.active ? "" : " · " + t("loxRtNotUsed"))]] : []),
     [t("fumeTemp"), fmtTemp(tp.fume)],
     [t("flameActual"), s.flame && s.flame.actual != null ? s.flame.actual : "–"],
     [t("fanActual"), !s.roomFan || s.roomFan.running === null || s.roomFan.running === undefined ? "–"
@@ -3239,7 +3278,7 @@ function render(s) {
       : t("pelReserveVal", s.pelletReserve.sensor ?? "–", s.pelletReserve.counter ?? "–")
         + (s.pelletReserve.switchedOff ? " · " + t("emptyOff") : s.pelletReserve.shutdownMinutes != null ? " · " + t("pelOffIn", s.pelletReserve.shutdownMinutes)
            : (s.pelletReserve.sensor >= 1 && s.pelletReserve.sensor <= 5) && s.pelletReserve.minutesLeft != null ? " · " + t("pelMinLeft", s.pelletReserve.minutesLeft) : "")), "d"],
-    [t("remoteSeen"), s.RemoteControlLastSeen != null && s.RemoteControlLastSeen >= 0 ? t("secAgo", s.RemoteControlLastSeen) : "–"],
+    [t("remoteSeen"), remoteSeenText(s)],
   ];
   if (s.hydro) rows.push([t("waterPres"), s.hydro.Pressure], [t("waterTemp"), fmtTemp(s.hydro.Temp)]);
   fillDl($("statusList"), rows);
@@ -3595,6 +3634,15 @@ function renderLcd() {
   const es = state.energySaving || {};
   const clockLine = () => { const top = el("div", "top"); top.append(el("span", "", d ? fmtHM(d) : ""), el("span", "", d ? fmtDate(d) : "")); return top; };
 
+  // ----- remote not heard (contact countdown RAM 0x2E at 0, or the controller feeds the Loxone
+  // temperature): what is mirrored here is the stove's last copy, not what a remote shows -----
+  const tpo = state.temperatures || {}, ext = tpo.external || {};
+  if (tpo.room != null && (state.RemoteControlLastSeen == null || state.RemoteControlLastSeen < 0)) {
+    lcd.classList.add("offline");
+    lcd.append(lcdBig("OFFLINE"), el("div", "mid", ext.active ? t("lcdOfflineLox", fmtTemp(ext.toStove, 1)) : t("lcdOffline")));
+    return;
+  }
+
   // ----- CHRONO program PR1-PR6 (parameter = EEPROM address + 1 of the program field) -----
   const chrono = chronoParam(param);
   if (chrono && ev !== undefined) { renderChronoLcd(lcd, chrono, ev); return; }
@@ -3802,7 +3850,7 @@ function renderRemoteInfo() {
   ];
   if (remote && remote.parameterId && remote.editValue !== undefined) rows.push([t("remoteValue"), String(remote.editValue), "d"]);
   rows.push([t("language"), remote ? remote.language : "–"],
-    [t("remoteSeen"), state.RemoteControlLastSeen != null && state.RemoteControlLastSeen >= 0 ? t("secAgo", state.RemoteControlLastSeen) : "–"],
+    [t("remoteSeen"), remoteSeenText(state)],
     [t("wirelessLabel"), { on: t("on"), off: t("off") }[state.wirelessSensor] || t("unknown")]);
   fillDl($("remoteList"), rows);
 }
@@ -4252,7 +4300,7 @@ function renderEvents() {
     // (20/11/2026, ~40 s, twice during the reserve): meaning not known
     const pelVal = (ev, to) => { const v = to ? ev.to : ev.from; return v == null ? "–" : ev.register !== "0xA4" ? String(v)
                                  : v === 0 ? t("pelV0") : v === 5 ? t("pelV5") : v >= 1 && v <= 4 ? t("pelVr", v) : t("pelVx", v); };
-    const srcName = v => v === "remote" ? t("srcRemoteLong") : t("srcStoveLong");
+    const srcName = v => v === "external" ? t("srcExternalLong") : v === "remote" ? t("srcRemoteLong") : t("srcStoveLong");
     const pwrName = v => t(v === "usb" ? "pwrUsb" : "pwrStove");
     const cells = kind === "link" ? [t("evtLink"), t(e.up ? "evLinkUp" : "evLinkDown"), e.up ? "" : dur]
                 : kind === "source" ? [t("srcLabel") + ": " + srcName(e.from), srcName(e.to) + " (" + fmtTemp(e.room) + ")", dur]
