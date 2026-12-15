@@ -95,6 +95,7 @@ scrape_configs:
 | `GET` `POST` | [`/api/loxone/test`](#apiloxone) | Test the Miniserver connection (background) |
 | `GET` `POST` | [`/api/loxone/controls`](#apiloxone) | Read the controls of the Miniserver, search them |
 | `GET` `POST` | [`/api/loxone/find`](#apiloxone) | Find Miniservers on the network (UPnP / SSDP) |
+| `GET` `POST` | [`/api/roomtemp`](#apiroomtemp) | Room temperature from Loxone to the stove in place of the remote control |
 | `GET` `POST` | [`/api/buzzer`](#apibuzzer) | Buzzer of the S3 board: settings, test sounds (404 on the DevKit) |
 | `GET` `POST` | [`/api/wifi`](#apiwifi) | WiFi status, network, hostname and DHCP / static IP |
 | `GET` | [`/api/wifi/scan`](#apiwifi) | WiFi networks in range |
@@ -169,7 +170,7 @@ curl http://openpelletbridge.local/api/state
 | `hydro` | `{ "Pressure", "Temp" }`, only present when hydro mode is enabled in `/config.txt` on SPIFFS. |
 | `temperatures.room` | Room temperature as used by the stove (RAM `0x01`). Comes from the sensor selected in the MULTICOMFORT menu (remote control, stove or wireless sensor); without contact with the remote / wireless sensor for more than 4 minutes the stove falls back to its own sensor. The MULTICOMFORT register is not known yet. |
 | `wirelessSensor` | Installer setting *INSTELL WIRELESS* (bit 0 of RAM `0xB6`): `on` / `off` = external wireless temperature sensor enabled, `unknown` until the first read. Read-only: it can only be changed on the remote control, see [docs/discovered-values.md](discovered-values.md#instell-wireless-wireless-temperature-sensor). |
-| `temperatures.stove` / `remoteControl` | Raw readings of the stove sensor and the remote control sensor (°C). |
+| `temperatures.stove` / `remoteControl` | Raw readings of the stove sensor and the remote control sensor (°C). `remoteControl` is `null` while the Loxone temperature is fed ([`/api/roomtemp`](#apiroomtemp)): the register then holds that value, the remote's own is not known. |
 | `temperatures.fume` | Exhaust temperature (°C). |
 | `energySaving` | See [`/api/energysaving`](#apienergysaving). |
 | `lowPalletAlarm` | `1` when the pellet level is low. |
@@ -183,7 +184,8 @@ curl http://openpelletbridge.local/api/state
 | `RemoteControlLastSeen` | Seconds since the last contact with the remote control, `-1` when unknown. |
 | `previousErrors` | `false` when the error memory is empty, otherwise an object with the non-empty positions. See [`/api/errors`](#apierrors). |
 | `time.delta` | NTP time minus stove time, in seconds. |
-| `temperatures.roomSource` | The sensor the stove regulates on: `stove` (its own, `temperatures.stove`) or `remote` (`temperatures.remoteControl`), `null` until known. Derived from the readings: the room temperature (RAM 0x01) equals that sensor. A change is logged as an event (`/api/events`, `type: "source"`). |
+| `temperatures.external` | Room temperature from Loxone to the stove, as [`GET /api/roomtemp`](#apiroomtemp). |
+| `temperatures.roomSource` | The sensor the stove regulates on: `stove` (its own, `temperatures.stove`), `remote` (`temperatures.remoteControl`) or `external` (the Loxone temperature, [`/api/roomtemp`](#apiroomtemp), `temperatures.external`; `temperatures.remoteControl` is then `null`), `null` until known. Derived from the readings: the room temperature (RAM 0x01) equals that sensor. A change is logged as an event (`/api/events`, `type: "source"`). |
 | `dataAge` | `fastSeconds`: since the stove state was last read (every second); `slowSeconds`: age of the oldest regular value or setting (temperatures, pellet sensor, settings; intervals of 5 – 60 s, see `GET /api/plan`). `null` until everything was read once after a (re)connect. A large value means the stove is not answering. |
 | `serial` | Serial bus counters since boot: reads / writes that failed after all retries, and individual retries. |
 | `warnings` | Things that are probably not as intended while the stove works normally (not `currentError`, which means an error or something that blocks): `[]` or a list of `{ "id", "desc" }`. `REMOTE_SENSOR_NOT_USED`: the wireless sensor (`wirelessSensor`) is on, but the stove regulates on its own sensor instead of the remote control's (room temperature and both sensors are read together every 15 s; the warning comes at once), because the remote control is not heard (switched off, empty battery, out of range). The stove sensor sits in the stove and follows the room slowly (24/11/2026: 20.5 °C while the room was 16 °C). The web app shows an orange banner; MQTT `warning` / `warning_active`, metric `stove_warning_remote_sensor_not_used`. `CHIP_TEMP_HIGH` (board only): `controller.chipTemp` reached 70 °C (cleared below 65 °C); the board sits at ~20 °C, the ESP32-S3-MINI-1 is rated up to 85 °C. |
@@ -771,6 +773,8 @@ curl -X POST http://openpelletbridge.local/api/loxone/config \
 | `switch` | name or UUID of the switch that follows on / off, empty = none |
 | `lang` | language of `stateText`, `errText`, `warnText`: `auto` (as the remote control: NLD → Dutch, otherwise English), `nl`, `en` |
 | `map` | `{"<key>":"<virtual input>"}`, keys of `/api/loxone` plus `stateText`, `errText`, `warnText`, `warnShort` |
+| `roomTemp` | `true` / `false` (default `false`): hand a room temperature from Loxone to the stove while the remote control is not heard ([`/api/roomtemp`](#apiroomtemp)). Its status: `status.roomTemp` |
+| `roomTempInput` | name or UUID of the control the controller asks the room temperature from every minute (`GET /jdev/sps/io/<input>/state`), empty = Loxone sends it to `POST /api/roomtemp` |
 
 Test and the controls of the Miniserver run in the background: `POST` starts (202), `GET` returns `{"running":true}` until the result is there.
 
@@ -787,6 +791,27 @@ curl "http://openpelletbridge.local/api/loxone/controls?q=kachel"
 ```
 
 `ids=<uuid or name>,…` looks up exact entries (the web app shows the names of the inputs already set).
+
+### `/api/roomtemp`
+
+Room temperature from Loxone for the stove, in place of the remote control. Two ways: the controller asks a control of the Miniserver every minute itself (`roomTempInput` in [`/api/loxone/config`](#apiloxone), with the Loxone user of the pushes), or Loxone (or any other client) sends it with `POST /api/roomtemp`. When the remote control is not heard, the stove regulates on its own sensor, which sits in the stove and reads too warm. With `roomTemp=true` in [`/api/loxone/config`](#apiloxone) the controller hands the value to the stove as if the remote control sent it: RAM 0x8F (the remote's temperature) and the contact countdowns RAM 0x2E / 0x6B, which the stove needs above 0 before it uses 0x8F (verified 14/12/2026). RAM only, nothing is written to EEPROM.
+
+- Only while the remote control is not heard (RAM 0x2E at 0, i.e. silent for 4 minutes). It stops as soon as the remote shows up again (0x8F holds a value the controller did not write, or 0x2E was reset), and takes over again once the remote is silent for 4 minutes.
+- **Asked by the controller:** `GET /jdev/sps/io/<roomTempInput>/state` every minute, also while `roomTemp` is off (the value then shows, unused). The answer's value is read as a number (`"21.5°C"` → 21.5). That works for a sensor or a value control (verified 14/12/2026); the actual temperature of an *Intelligent Room Controller* is not readable this way (its state UUIDs answer 404, `/state` of the block gives its mode, e.g. `-1`): choose the temperature sensor itself (visible for the Loxone user), or a virtual state fed with it. A value counts for 3 minutes.
+- **Sent by Loxone:** a value counts for 20 minutes (a virtual output only sends when the value changes); send it at least that often. Without a fresh value, or switched off, the countdowns are set to 0 and the stove goes back to its own sensor at once. A restart of the controller (update, crash) does not interrupt it: it remembers that it fed (RTC memory) and takes over its running countdowns when 0x8F still holds its value. After a power loss it starts again once the countdowns ran out (at most 4 minutes, on the stove's own sensor after the last value). While it feeds `RemoteControlLastSeen` is `null` (the countdown is the controller's own); the web app says the remote is not heard and which value the stove gets.
+- Checked every 10 s; a new value goes to the stove at once. `temperatures.roomSource` is then `external`; the remote's temperature is not known then: `temperatures.remoteControl` and the history's `remote` are `null`, MQTT `remote_temp` is not published, the Loxone value `tRemote` is `-1`, and `RemoteControlLastSeen` stays `null` and the warning `REMOTE_SENSOR_NOT_USED` is not given.
+
+| Method | Parameters | |
+|---|---|---|
+| `POST` | `value`: °C, 5 – 35 (sent to the stove in steps of 0.5 °C) | A new room temperature |
+| `GET` | | Status |
+
+```bash
+curl -X POST "http://openpelletbridge.local/api/roomtemp?value=21.3"
+# {"result":"success","enabled":true,"active":true,"state":"active","value":21.3,"toStove":21.5,"ageSeconds":0,"received":42}
+```
+
+`state`: `off` (switched off), `active` (the stove regulates on this value), `remote` (the remote control is heard and regulates), `noValue` (no value for 3 / 20 minutes), `waiting` (until the remote control is silent for 4 minutes). `value` is the last value received (as sent, 0.1 °C), `toStove` what the stove gets (rounded to 0.5 °C: the stove only knows half degrees), `ageSeconds` its age, `received` the number of values since the start, `source` `miniserver` (asked by the controller) or `post`, `input` the control asked (`null` with `post`), `error` why the last request failed (`null` = fine).
 
 ```bash
 curl -X POST http://openpelletbridge.local/api/loxone/find      # UPnP / SSDP search, ~3 s

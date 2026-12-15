@@ -48,7 +48,23 @@ The controller sets virtual inputs of the Miniserver itself, with `GET http://<m
 - **Finding the Miniserver:** *Find Miniserver* searches the network with UPnP / SSDP (an M-SEARCH to 239.255.255.250:1900; a Miniserver answers with `SERVER: Loxone Miniserver <name>` and its `upnp.xml`): name, address, serial number and firmware version, click one to use it. A Miniserver is not in mDNS (`_loxone._tcp` is the Audioserver). `POST` / `GET /api/loxone/find`.
 - **Finding the inputs:** *Read inputs from the Miniserver* reads its structure file (`/data/LoxAPP3.json`): name, type, room and UUID of every control, kept on the controller. Then type part of a name, room or type (e.g. `InfoOnly`) in a field and pick. The UUID in that file is the one `/jdev/sps/io` takes. An input that is not in the list can be typed by name (names must be unique in the Miniserver).
 - **Test:** logs in and pushes every mapped value once, with the answer per input. The switch is never pushed by the test, because in Loxone that would send a power command.
+- **Room temperature to the stove:** see [3. Room temperature from Loxone](#3-room-temperature-from-loxone).
 - **Security:** Basic auth over plain HTTP can be read on the network. Use a separate Loxone user with as few rights as possible. The password is stored on the controller (NVS) and never returned (`passwordSet`).
+
+
+## 3. Room temperature from Loxone
+
+When the remote control is not heard (switched off, empty battery, out of range), the stove regulates on its own sensor. That one sits in the stove and reads too warm (21 °C while the room was 19 °C). With *Room temperature from Loxone to the stove* on (*Loxone* card, or `roomTemp=true` in [`/api/loxone/config`](api.md#apiloxone)) the stove regulates on a room sensor of Loxone instead, as if the remote control sent it.
+
+**The controller asks it (preferred):** choose the temperature sensor in *Ask the room temperature from* (search by name, after *Read inputs from the Miniserver*). The controller asks it every minute with the Loxone user of the pushes (`GET /jdev/sps/io/<input>/state`); the user needs rights on that control. The actual temperature of an *Intelligent Room Controller* cannot be read this way (its states are only sent over the websocket): choose the sensor that feeds it, made visible for that user, or a virtual state fed with it. Without an answer for 3 minutes the stove uses its own sensor again.
+
+**Loxone sends it:** leave the field empty and in Loxone Config:
+
+1. A *Virtual Output* with address `http://<controller>` (with the API key on: header `X-API-Key: <key>`).
+2. A *Virtual Output Command* under it, *Command for ON*: `/api/roomtemp?value=<v.1>`, HTTP method `POST`, *Use as digital output* off.
+3. Connect the temperature (e.g. the *Actual temperature* of an *Intelligent Room Controller*, or a temperature sensor) to that output.
+
+The controller hands the value over only while the remote control is not heard and stops as soon as the remote is back. Loxone sends the value when it changes; such a value counts for 20 minutes. If the temperature can stay the same for longer, let Loxone send it regularly as well. Until then the stove regulates on the last value, also when Loxone is down. The set point stays the stove's (`/api/setpoint`). The stove only knows half degrees: 19.4 °C reaches it as 19.5 °C (the *Loxone* card shows both). Details: [`/api/roomtemp`](api.md#apiroomtemp).
 
 ## Push reference
 
@@ -93,7 +109,7 @@ Authorization: Basic <base64 of user:password>
 | `room` | `Kachel_Room` | Virtual Input | °C, 1 decimal (the sensor the stove regulates on) | ≥ 60 s and ≥ 0.5 °C | `/jdev/sps/io/Kachel_Room/20.5` |
 | `setp` | `Kachel_Setpoint` | Virtual Input | °C, whole degrees, 7 – 30 | at once | `/jdev/sps/io/Kachel_Setpoint/20` |
 | `tStove` | `Kachel_TempStove` | Virtual Input | °C, 1 decimal | ≥ 60 s and ≥ 0.5 °C | `/jdev/sps/io/Kachel_TempStove/21.0` |
-| `tRemote` | `Kachel_TempRemote` | Virtual Input | °C, 1 decimal | ≥ 60 s and ≥ 0.5 °C | `/jdev/sps/io/Kachel_TempRemote/16.0` |
+| `tRemote` | `Kachel_TempRemote` | Virtual Input | °C, 1 decimal; `-1` while the Loxone room temperature is fed (section 3) | ≥ 60 s and ≥ 0.5 °C | `/jdev/sps/io/Kachel_TempRemote/16.0` |
 | `fume` | `Kachel_Fume` | Virtual Input | °C, whole degrees | ≥ 60 s and ≥ 2 °C | `/jdev/sps/io/Kachel_Fume/74` |
 | `flame` | `Kachel_Flame` | Virtual Input | flame power setting 1 – 4 | at once | `/jdev/sps/io/Kachel_Flame/3` |
 | `flameAct` | `Kachel_FlameActual` | Virtual Input | flame power the stove runs at now, −1 unknown | at once | `/jdev/sps/io/Kachel_FlameActual/1` |

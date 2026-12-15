@@ -15,7 +15,7 @@ Values are plain text (no JSON), retained, under `<prefix>/state/<name>` (prefix
 | `state`, `state_code` | Stove state text (`Working`, `Standby`, …) and code (see [Stove states](api.md#stove-states)) |
 | `power` | `ON` / `OFF` |
 | `mode` | `heat` / `off` (for the Home Assistant thermostat) |
-| `room_temp`, `stove_temp`, `remote_temp`, `fume_temp` | °C |
+| `room_temp`, `stove_temp`, `remote_temp`, `fume_temp` | °C (`remote_temp` is not published while the Loxone temperature is fed: the remote's own is not known then) |
 | `setpoint` | °C, 7 – 30 |
 | `flame_power`, `flame_actual` | Set and actual flame power, 1 – 4 |
 | `fan_speed`, `fan_running`, `fan_power` | Room fan speed 0 – 3, `ON` / `OFF`, raw power (RAM 0x0A) |

@@ -4283,6 +4283,23 @@
               "type": "string"
             },
             "description": "JSON object key -> name or UUID of a virtual input, e.g. {\"state\":\"Kachel_State\",\"errText\":\"Kachel_FoutTekst\"}. Keys: those of GET /api/loxone plus stateText, errText, warnText, warnShort (for a Virtual Text Input). Replaces the whole map."
+          },
+          {
+            "name": "roomTemp",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Hand a room temperature from Loxone to the stove while the remote control is not heard (RAM only)"
+          },
+          {
+            "name": "roomTempInput",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Name or UUID of the control the controller asks the room temperature from every minute (GET /jdev/sps/io/<input>/state, a sensor or value control; not the actual temperature of an Intelligent Room Controller); empty = Loxone sends it to POST /api/roomtemp"
           }
         ],
         "responses": {
@@ -4543,6 +4560,69 @@
                       }
                     }
                   }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Device"
+        ]
+      }
+    },
+    "/api/roomtemp": {
+      "get": {
+        "summary": "Room temperature from Loxone: status",
+        "description": "See POST.",
+        "responses": {
+          "200": {
+            "description": "Status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomTemp"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Device"
+        ]
+      },
+      "post": {
+        "summary": "Room temperature from Loxone to the stove",
+        "description": "With roomTemp=true in /api/loxone/config the value is handed to the stove as if the remote control sent it (RAM 0x8F and the contact countdowns RAM 0x2E / 0x6B; nothing in EEPROM), only while the remote control is not heard (silent for 4 minutes). Stops as soon as the remote is back, when switched off or without a value for 20 minutes: the stove then uses its own sensor again. Alternative to roomTempInput (the controller asks the Miniserver itself, a value counts for 3 minutes): Loxone sends it with a virtual output command POST /api/roomtemp?value=<v.1>; such a value counts for 20 minutes.",
+        "parameters": [
+          {
+            "name": "value",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "minimum": 5,
+              "maximum": 35
+            },
+            "description": "Room temperature in °C (to the stove in steps of 0.5 °C)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomTemp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "value missing or outside 5 - 35 °C",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomTemp"
                 }
               }
             }
@@ -6606,7 +6686,9 @@
                 "type": "number"
               },
               "remoteControl": {
-                "type": "number"
+                "type": "number",
+                "nullable": true,
+                "description": "Remote control sensor (°C); null while the Loxone temperature is fed (/api/roomtemp)"
               },
               "setPoint": {
                 "type": "integer"
@@ -6620,9 +6702,13 @@
                 "enum": [
                   "stove",
                   "remote",
+                  "external",
                   null
                 ],
-                "description": "The sensor the stove regulates on (derived from the readings)"
+                "description": "The sensor the stove regulates on (derived from the readings) external = the Loxone temperature (/api/roomtemp)."
+              },
+              "external": {
+                "$ref": "#/components/schemas/RoomTemp"
               }
             }
           },
@@ -7333,6 +7419,9 @@
                   "Off"
                 ],
                 "nullable": true
+              },
+              "roomTemp": {
+                "$ref": "#/components/schemas/RoomTemp"
               }
             }
           },
@@ -7358,6 +7447,14 @@
                 }
               }
             }
+          },
+          "roomTemp": {
+            "type": "boolean",
+            "description": "Hand a room temperature from Loxone to the stove while the remote control is not heard"
+          },
+          "roomTempInput": {
+            "type": "string",
+            "description": "Control the room temperature is asked from every minute, empty = sent to POST /api/roomtemp"
           }
         }
       },
@@ -7830,6 +7927,70 @@
             "type": "object",
             "description": "GET /api/pellets only: price, stock and use over the last 7 / 30 / 365 days (pricePerBag, bagKg, pricePerKg, stockBags, days, unitsToday, last7, last30, last365 {days, kg, kgPerDay, cost}, stockDays). See docs/api.md.",
             "additionalProperties": true
+          }
+        }
+      },
+      "RoomTemp": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "description": "Only on POST"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "roomTemp in /api/loxone/config"
+          },
+          "active": {
+            "type": "boolean",
+            "description": "The stove regulates on this value now"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "off",
+              "active",
+              "remote",
+              "noValue",
+              "waiting"
+            ],
+            "description": "off = switched off; active = in use; remote = the remote control is heard and regulates; noValue = no value for 3 minutes (asked) / 20 minutes (sent); waiting = until the remote control is silent for 4 minutes"
+          },
+          "value": {
+            "type": "number",
+            "nullable": true,
+            "description": "Last value received (°C, as sent, 0.1 °C)"
+          },
+          "toStove": {
+            "type": "number",
+            "nullable": true,
+            "description": "What the stove gets: value rounded to 0.5 °C (the stove only knows half degrees)"
+          },
+          "ageSeconds": {
+            "type": "integer",
+            "nullable": true
+          },
+          "received": {
+            "type": "integer",
+            "description": "Values received since the start"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "miniserver",
+              "post"
+            ],
+            "description": "miniserver = asked by the controller every minute (roomTempInput), post = sent to POST /api/roomtemp"
+          },
+          "input": {
+            "type": "string",
+            "nullable": true,
+            "description": "The control asked (name or UUID)"
+          },
+          "error": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why the last request to the Miniserver failed"
           }
         }
       }
