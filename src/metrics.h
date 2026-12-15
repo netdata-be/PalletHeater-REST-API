@@ -1,3 +1,5 @@
+
+static bool remoteTempKnown();   // roomFeed.h (included later)
 double pelKgToday(); double pelKgPerDay7(); double pelStockBags();   // pellets.h (included later)
 bool remoteSensorNotUsed(); extern int cachedRoomSource;              // stoveCache.h (included later)
 static void boardMetrics(String* p);                                  // boardInfo.h (included later)
@@ -210,6 +212,7 @@ String getMetrics() {
   // Temperatures
   setMetric(&p, "stove_temp_room_c",             "Room ambient temperature in Celsius",             String(ambTemp));
   setMetric(&p, "stove_temp_stove_c",            "Stove sensor ambient temperature in Celsius",     String(ambTempStove));
+  if (remoteTempKnown())   // not while the Loxone temperature is fed (roomFeed.h): left out
   setMetric(&p, "stove_temp_remote_c",           "Remote control ambient temperature in Celsius",   String(ambTempRemoteControl));
   setMetric(&p, "stove_temp_setpoint_c",         "Room temperature setpoint in Celsius",            String(setPointTemp));
   setMetric(&p, "stove_wireless_sensor_enabled", "INSTELL WIRELESS: 1 = external wireless temperature sensor enabled, 0 = off, -1 = unknown", String(cachedWirelessSensor));
