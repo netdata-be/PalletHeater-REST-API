@@ -2943,7 +2943,7 @@ function renderAudit() {
     const when = e.t ? new Date(e.t * 1000) : new Date(Date.now() - (e.secondsAgo || 0) * 1000);
     const w = el("td", "", when.toLocaleDateString(loc, { day: "2-digit", month: "2-digit" }) + " " + when.toLocaleTimeString(loc)); w.style.whiteSpace = "nowrap";
     const val = (v, txt) => v == null ? "?" : v + (txt ? " (" + txt + ")" : "");
-    tr.append(w, el("td", "", e.by || "–"), el("td", "", e.type + " " + e.address), el("td", "", val(e.from, e.fromText) + " → " + val(e.to, e.toText)));
+    tr.append(w, el("td", "", e.by || "–"), (() => { const td = el("td", "", e.type + " " + e.address); if (e.name) { td.append(el("br"), el("small", "muted", e.name)); } return td; })(), el("td", "", val(e.from, e.fromText) + " → " + val(e.to, e.toText)));
     const r = el("td"); r.appendChild(pill(t(e.ok ? "auditOk" : "auditFail"), e.ok ? "ok" : "err")); tr.appendChild(r);
     tb.appendChild(tr);
   }

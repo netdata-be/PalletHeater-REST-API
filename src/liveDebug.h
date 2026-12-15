@@ -223,7 +223,7 @@ static void auditAdd(uint8_t type, uint8_t addr, uint8_t value, int before, bool
     portEXIT_CRITICAL(&auditMux);
 }
 
-// GET /api/audit -> {"total":n,"size":60,"entries":[{t, secondsAgo, by, type, address, from, fromText, to, toText, ok}, ...]} newest first
+// GET /api/audit -> {"total":n,"size":60,"entries":[{t, secondsAgo, by, type, address, name, from, fromText, to, toText, ok}, ...]} newest first
 void handleRouteAudit()
 {
     if (wm.server->method() != HTTP_GET) { wm.server->send(405); return; }
@@ -232,7 +232,7 @@ void handleRouteAudit()
     portENTER_CRITICAL(&auditMux);
     memcpy(copy, auditLog, sizeof(copy)); n = auditCount; head = auditHead; total = auditTotal;
     portEXIT_CRITICAL(&auditMux);
-    DynamicJsonDocument json(2048 + n * 320);
+    DynamicJsonDocument json(2048 + n * 380);
     json["total"] = total;   // writes since the start (also the ones that fell out)
     json["size"] = AUDIT_N;
     JsonArray a = json.createNestedArray("entries");
@@ -246,6 +246,8 @@ void handleRouteAudit()
         o["by"] = e.src;
         o["type"] = ee ? "EEPROM" : "RAM";
         char ad[6]; snprintf(ad, sizeof(ad), "0x%02X", e.addr); o["address"] = ad;
+        String nm = registerName(e.type, e.addr);
+        if (nm.length()) o["name"] = nm; else o["name"] = nullptr;
         if (e.before >= 0) { o["from"] = e.before; o["fromText"] = ee ? getEepromValueTxt(e.addr, e.before) : getRamValueTxt(e.addr, e.before); }
         else { o["from"] = nullptr; o["fromText"] = nullptr; }
         o["to"] = e.value;

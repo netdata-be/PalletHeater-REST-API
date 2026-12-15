@@ -135,6 +135,57 @@ static bool isKnownEepromAddr(byte addr)
     }
 }
 
+// Short name of a register, for the action log (/api/audit); "" = no name known
+static String registerName(byte type, byte addr)
+{
+    if (type == ram) {
+        switch (addr) {
+            case 0x01: return "Room temperature (regulated on)";
+            case 0x18: return "Remote: selected parameter";
+            case 0x19: return "Remote: value being edited / room fan speed";
+            case 0x1A: return "Remote: menu shown";
+            case 0x21: return "Stove state";
+            case 0x2E: return "Remote contact countdown";
+            case 0x6B: return "Remote contact countdown (2)";
+            case 0x44: return "Stove sensor temperature";
+            case 0x8F: return "Remote control temperature";
+            case 0xB6: return "Wireless sensor (INSTELL WIRELESS)";
+            default:   return "";
+        }
+    }
+    for (int i = 0; i < 6; i++) {   // CHRONO programs PR1 - PR6, 8 bytes each
+        int off = addr - timerBases[i];
+        if (off < 0 || off > 7) continue;
+        static const char* const fields[8] = { "on / off", "start time", "stop time", "set point", "flame power", "room fan", nullptr, "week days" };
+        if (!fields[off]) break;
+        return String("Chrono PR") + (i + 1) + " " + fields[off];
+    }
+    switch (addr) {
+        case 0x02: return "Brazier cleaning interval";
+        case 0x48: return "External thermostat: stop / modulate";
+        case 0x49: return "External thermostat: N.O. / N.C.";
+        case 0x4B: return "Beep";
+        case 0x4F: return "Language";
+        case 0x7D: return "Set point";
+        case 0x7F: return "Flame power";
+        case 0x81: return "Room fan speed";
+        case 0x90: return "Energy saving stop offset";
+        case 0x91: return "Energy saving start offset";
+        case 0xBC: return "Pellet quality";
+        case 0xC0: return "Combustion quality";
+        case 0xC4: return "Pellet contact";
+        case 0xC6: return "Pellet reserve monitoring";
+        case 0xE0: case 0xE1: case 0xE2: case 0xE3: case 0xE4: return String("Error memory ") + (addr - 0xE0 + 1);
+        case 0xF8: return "Clock: day of week";
+        case 0xF9: return "Clock: hour";
+        case 0xFA: return "Clock: minute";
+        case 0xFB: return "Clock: day";
+        case 0xFC: return "Clock: month";
+        case 0xFD: return "Clock: year";
+        default:   return "";
+    }
+}
+
 static String getRamValueTxt(byte addr, int val)
 {
     if (val < 0) return "read error";
@@ -204,6 +255,7 @@ static String getRamValueTxt(byte addr, int val)
         case 0x7F: snprintf(buf, sizeof(buf), "Month %d", val);        return buf;
         case 0x80: snprintf(buf, sizeof(buf), "Year 20%02d", val);     return buf;
         case 0x8F: snprintf(buf, sizeof(buf), "%.1f °C (remote control temp)", val / 2.0f); return buf;
+        case 0x2E: case 0x6B: if (!val) return "0 (ran out: the stove uses its own sensor)"; snprintf(buf, sizeof(buf), "%d s (set to 240 at contact)", val); return buf;
         case 0xD0: snprintf(buf, sizeof(buf), "%.1f °C (stove room temp)", val / 2.0f); return buf;
         case 0xD3: snprintf(buf, sizeof(buf), "%d (follows the actual flame power, min 1; not the fan)", val); return buf;
         case 0x0A: if (!val) return "Room fan power 0 (off)"; snprintf(buf, sizeof(buf), "Room fan power %d (speed x flame: 9/14/19 flame 1, 21/23/25 flame 2, 27 flame 3 speed 1)", val); return buf;
@@ -217,6 +269,22 @@ static String getEepromValueTxt(byte addr, int val)
 {
     if (val < 0) return "read error";
     char buf[64];
+    for (int i = 0; i < 6; i++) {   // CHRONO programs (routesTimers.h: times in 10 min steps, 144 = off)
+        int off = addr - timerBases[i];
+        if (off < 0 || off > 7) continue;
+        if (off == TIMER_ONOFF_OFFSET) return val ? "on" : "off";
+        if (off == TIMER_ONTIME_OFFSET || off == TIMER_OFFTIME_OFFSET) {
+            if (val >= 144) return "off";
+            snprintf(buf, sizeof(buf), "%02d:%02d", val / 6, (val % 6) * 10); return buf;
+        }
+        if (off == TIMER_SETPOINT_OFFSET) { snprintf(buf, sizeof(buf), "%d °C", val); return buf; }
+        if (off == TIMER_DOW_OFFSET) {
+            static const char* const d[7] = { "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" };
+            String s; for (int b = 0; b < 7; b++) if (val & (1 << b)) { if (s.length()) s += " "; s += d[b]; }
+            return s.length() ? s : String("no days");
+        }
+        break;
+    }
     switch (addr) {
         // 0x00 - 0x15: installer parameters Pr01 - Pr22 (address = Pr - 1), as in the Micronova
         // L023 manual; the values match what the stove did (20/11/2026)

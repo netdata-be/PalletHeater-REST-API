@@ -616,12 +616,12 @@ Pellets and burning hours left until the low pellet alarm. The controller counts
 
 ### `GET /api/audit`
 
-The last 60 writes to the stove since the start (in memory, lost at a restart), newest first: who (the source as in the firmware log: `web/API <client> (POST /api/…)`, `Loxone <ip> (…) X-Source`, `MQTT command …`, `telnet menu (…)`, `Bluetooth app`, or `the controller itself`), the register, its value before (read just before the write) and after, with what they mean, and whether the stove confirmed the write. A write of a value an EEPROM register already holds is left out (not written, not logged here; counted in `/api/state` `serial.writesUnchanged`). The web app shows it under *Device* (expert).
+The last 60 writes to the stove since the start (in memory, lost at a restart), newest first: who (the source as in the firmware log: `web/API <client> (POST /api/…)`, `Loxone <ip> (…) X-Source`, `MQTT command …`, `telnet menu (…)`, `Bluetooth app`, or `the controller itself`), the register and its name (`name`, `null` when not known), its value before (read just before the write) and after, with what they mean, and whether the stove confirmed the write. A write of a value an EEPROM register already holds is left out (not written, not logged here; counted in `/api/state` `serial.writesUnchanged`). The web app shows it under *Device* (expert).
 
 ```bash
 curl http://openpelletbridge.local/api/audit
 # {"total":3,"size":60,"entries":[{"t":1795830000,"secondsAgo":42,"by":"Loxone 192.168.50.30 (POST /api/energysaving) X-Source",
-#   "type":"EEPROM","address":"0x91","from":2,"fromText":"-2 °C (energy saving start offset)","to":1,"toText":"-1 °C (energy saving start offset)","ok":true}, ...]}
+#   "type":"EEPROM","address":"0x91","name":"Energy saving start offset","from":2,"fromText":"-2 °C (energy saving start offset)","to":1,"toText":"-1 °C (energy saving start offset)","ok":true}, ...]}
 ```
 
 ### `/api/bluetooth`
