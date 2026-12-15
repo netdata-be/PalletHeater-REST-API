@@ -134,7 +134,7 @@ Errors: `401` (no valid key), `500` with `result` describing the failure (nothin
 
 ## `/api/firmware`
 
-New versions are published as [GitHub releases](https://github.com/netdata-be/PalletHeater-REST-API/releases) (see [CI and releases](development.md#ci-and-releases)). The controller looks up the latest release (`releases/latest`: no drafts or pre-releases) automatically (`autoCheck`, on by default) or on request. With HTTPS on it checks once, right at start-up before HTTPS reserves its TLS buffers; with HTTPS off 2 minutes after start-up and then once a day (the check needs the memory of the HTTPS buffers, see [`/api/https`](api.md#apihttps)). It **never installs on its own**: `action=install` downloads the asset of its own board over HTTPS (see below), the ESP-IDF verifies the image before it is made bootable, and the controller restarts. Settings (NVS) are kept; the stove is not affected.
+New versions are published as [GitHub releases](https://github.com/netdata-be/PalletHeater-REST-API/releases) (see [CI and releases](development.md#ci-and-releases)). The controller looks up the latest release (`releases/latest`: no drafts or pre-releases) automatically (`autoCheck`, on by default) or on request. With HTTPS on it checks once, right at start-up before HTTPS reserves its TLS buffers; with HTTPS off 2 minutes after start-up and then once a day (the check needs the memory of the HTTPS buffers, see [`/api/https`](api.md#apihttps)). It **never installs on its own**: `action=install` downloads the asset of its own board over HTTPS (see below), checks it against the SHA-256 GitHub publishes for that asset (`digest` in the release API; a different image is refused and not installed), the ESP-IDF verifies the image before it is made bootable, and the controller restarts. Settings (NVS) are kept; the stove is not affected.
 
 **One asset per board.** A release carries the images of both boards; the controller picks only its own (`pc::firmwareAssetRank` with the board name, [lib/pelletcore](../lib/pelletcore/src/pelletcore.h)):
 
@@ -164,6 +164,7 @@ curl -X POST "http://openpelletbridge.local/api/firmware?autoCheck=false"
 | `devBuild` | The running version is not exactly a release tag (commits after the tag, uncommitted changes or no tag at all). A build without a tag is never offered an update; install a release over it with `action=install&force=true`. |
 | `board` | `esp32-devkit` or `opb-s3`: decides which release asset is installed |
 | `asset` | The asset chosen from `latest` for this board; `null` when the release has none (`lastError` names the missing one) |
+| `assetSha256` | Its SHA-256 from the release, checked after the download; `null` when GitHub gives none (then only the image check of the ESP-IDF) |
 | `state` | `idle`, `checking`, `downloading`, `restarting` or `error` (`lastError`) |
 | `progress` | `{done,total}` bytes while downloading |
 | `bootInstall`, `phase` | Only from the minimal server during the download after the restart (see below): `true`, and `connecting`, `downloading`, `installing`, `restarting` or `failed` |

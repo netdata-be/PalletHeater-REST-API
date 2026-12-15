@@ -7684,6 +7684,11 @@
             "nullable": true,
             "description": "Asset chosen from the latest release (openpelletbridge-firmware.bin, opb-s3: openpelletbridge-opb-s3-firmware.bin); null: none for this board"
           },
+          "assetSha256": {
+            "type": "string",
+            "nullable": true,
+            "description": "SHA-256 of that asset from the release (checked after the download); null: GitHub gives none"
+          },
           "updateAvailable": {
             "type": "boolean"
           },

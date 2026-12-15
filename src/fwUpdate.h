@@ -9,7 +9,9 @@
 //   - downloads and installs it on request (never by itself), then restarts.
 // HTTPS is verified against the root CAs in certs/x509_crt_bundle.bin: GitHub's and a few
 // more as margin, listed in certs/ca_roots.pem (scripts/gen_ca_bundle.py). The ESP-IDF checks the image (magic byte, checksum,
-// SHA-256) before it is made bootable; a broken download is never activated.
+// SHA-256) before it is made bootable; a broken download is never activated. On top of that the
+// download is checked against the SHA-256 GitHub publishes for the asset (digest in the release
+// API): an image that is not exactly the released one is refused.
 //
 // The work runs in its own task: a TLS connection blocks for seconds, and the
 // web server (loop task) must keep answering status requests meanwhile.
@@ -19,6 +21,7 @@
 #include <Preferences.h>
 #include <esp_bt.h>
 #include <lwip/sockets.h>
+#include <mbedtls/sha256.h>
 #include "fwBootPage.h"   // status page of an install (GET /update)
 #include "fwImage.h"      // refuses an image for the other chip
 
@@ -42,6 +45,7 @@ static const char* const FW_STATE_STR[] = {"idle", "checking", "downloading", "r
 static volatile int  fwState = FW_IDLE;
 // fwBusy (worker task running): in constants.h, roaming (wifiInfo.h) waits for it
 static String        fwLatest, fwAssetUrl, fwAssetName, fwReleaseUrl, fwPublished, fwError;
+static String        fwAssetSha;   // SHA-256 of the asset from the release (64 hex digits), "" = GitHub gave none
 static volatile size_t fwAssetSize = 0, fwDone = 0, fwTotal = 0;
 static unsigned long fwCheckedAt = 0;       // millis() of the last successful check, 0 = never
 static bool          fwAutoCheck = true;
@@ -144,19 +148,25 @@ static String fwDoCheck()
     filter["assets"][0]["name"] = true;
     filter["assets"][0]["browser_download_url"] = true;
     filter["assets"][0]["size"] = true;
+    filter["assets"][0]["digest"] = true;   // "sha256:<64 hex>"
     DynamicJsonDocument doc(4096);
     DeserializationError de = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
     http.end();
     if (de) return String("invalid answer from GitHub: ") + de.c_str();
     const char* tag = doc["tag_name"] | "";
     if (!*tag) return "release without tag";
-    String assetUrl, assetName; size_t size = 0; int best = 0;
+    String assetUrl, assetName, assetSha; size_t size = 0; int best = 0;
     for (JsonObject a : doc["assets"].as<JsonArray>()) {
         const char* n = a["name"] | "";
         int r = pc::firmwareAssetRank(n, BOARD_NAME);
         LOGD("update", "release %s asset %s (%u bytes)%s", tag, n, (unsigned)(a["size"] | 0),
              r == 2 ? " - firmware image" : r == 1 ? " - firmware image (old name)" : "");
-        if (r > best) { best = r; assetUrl = a["browser_download_url"] | ""; size = a["size"] | 0; assetName = n; }
+        if (r > best) {
+            best = r; assetUrl = a["browser_download_url"] | ""; size = a["size"] | 0; assetName = n;
+            String d = a["digest"] | "";
+            assetSha = d.startsWith("sha256:") && d.length() == 71 ? d.substring(7) : String("");
+            assetSha.toLowerCase();
+        }
     }
     LOGI("update", "latest release on GitHub: %s, published %s, %s", tag, (const char*)(doc["published_at"] | "?"),
          assetName.length() ? (assetName + " " + String(size / 1024) + " KB").c_str() : "no firmware image");
@@ -167,6 +177,7 @@ static String fwDoCheck()
     fwAssetUrl = url;
     fwAssetName = assetName;
     fwAssetSize = size;
+    fwAssetSha = assetSha;
     fwCheckedAt = millis();
     if (!url.length()) return String("release ") + tag + " has no " + FW_ASSET;   // none for this board
     return "";
@@ -205,6 +216,11 @@ static String fwDoInstall()
     bool begun = false;
     String err;
     fwDone = 0; fwTotal = 0;
+    // SHA-256 of everything written, in order (a resumed download continues the same hash)
+    mbedtls_sha256_context sha;
+    mbedtls_sha256_init(&sha);
+    struct ShaFree { mbedtls_sha256_context* c; ~ShaFree() { mbedtls_sha256_free(c); } } shaFree{ &sha };
+    if (fwAssetSha.length() != 64) LOGW("update", "the release gives no SHA-256 for %s: only the image check of the ESP-IDF", fwAssetName.length() ? fwAssetName.c_str() : "the image");
     for (int attempt = 1; attempt <= FW_DL_TRIES; attempt++) {
         err = "";
         if (attempt > 1) {
@@ -243,6 +259,7 @@ static String fwDoInstall()
                 return e;
             }
             updateFeedback(UPD_START, "GitHub");
+            mbedtls_sha256_starts_ret(&sha, 0);
             begun = true;
         } else if (len > 0 && (size_t)len != fwTotal - fwDone) {
             http.end();
@@ -274,6 +291,7 @@ static String fwDoInstall()
                 int n = s->readBytes(buf, avail < sizeof(buf) ? avail : sizeof(buf));
                 if (n <= 0) continue;
                 if (Update.write(buf, n) != (size_t)n) { err = String("write failed: ") + Update.errorString(); break; }
+                mbedtls_sha256_update_ret(&sha, buf, n);
                 fwDone += n;
                 updateProgress(fwDone, fwTotal);
                 if (!fwUpdateChipOk(fwDone, &err)) break;   // wrong chip (fwImage.h)
@@ -309,6 +327,17 @@ static String fwDoInstall()
     LOGI("update", "download took %lu s; lowest during the download %u KB free, largest block %u KB",
          (millis() - dl0) / 1000, (unsigned)(allMinFree / 1024), (unsigned)(allMinBlock / 1024));
     fwBootPhase = FWB_INSTALLING;
+    if (fwAssetSha.length() == 64) {   // exactly the released image, before it is made bootable
+        uint8_t h[32]; char hex[65];
+        mbedtls_sha256_finish_ret(&sha, h);
+        for (int i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", h[i]);
+        if (fwAssetSha != hex) {
+            Update.abort();
+            LOGE("update", "SHA-256 of the download %s differs from the release %s: not installed", hex, fwAssetSha.c_str());
+            return String("SHA-256 of the download differs from the release (") + String(hex).substring(0, 12) + "... instead of " + fwAssetSha.substring(0, 12) + "...): not installed";
+        }
+        LOGI("update", "SHA-256 matches the release (%s)", hex);
+    }
     if (!Update.end(true)) { err = String("image check failed: ") + Update.errorString(); return err; }
     LOGI("update", "download complete: %u bytes in %lu s, image verified and marked bootable", (unsigned)fwDone, (millis() - t0) / 1000);
     return "";
@@ -370,6 +399,7 @@ static void fwTask(void* arg)
         p.putString("bootUrl", fwAssetUrl);
         p.putString("bootVer", fwLatest);
         p.putUInt("bootSize", (uint32_t)fwAssetSize);
+        p.putString("bootSha", fwAssetSha);
         p.end();
         fwProgress(String("install ") + BUILD_VERSION + " -> " + fwLatest + ": restarting to download");
         fwState = FW_RESTARTING;
@@ -506,7 +536,8 @@ void fwBootInstall()
     if (!url.length()) { p.end(); return; }
     fwLatest = p.getString("bootVer", "?");
     fwAssetSize = p.getUInt("bootSize", 0);
-    p.remove("bootUrl"); p.remove("bootVer"); p.remove("bootSize");
+    fwAssetSha = p.getString("bootSha", "");
+    p.remove("bootUrl"); p.remove("bootVer"); p.remove("bootSize"); p.remove("bootSha");
     p.end();
     fwAssetUrl = url;
 #if BOARD_HAS_WS2812
@@ -682,6 +713,7 @@ void handleRouteFirmware()
         json["assetAvailable"] = fwAssetUrl.length() > 0;
         // the asset chosen for this board; null: the release has none (lastError names it)
         json["asset"] = fwAssetUrl.length() ? fwAssetName.c_str() : nullptr;
+        if (fwAssetSha.length() == 64) json["assetSha256"] = fwAssetSha.c_str(); else json["assetSha256"] = nullptr;   // checked after the download
         json["updateAvailable"] = fwAssetUrl.length() > 0 && pc::updateAvailable(BUILD_VERSION, fwLatest.c_str());
         // what installing the latest release would do: update (newer), reinstall (same),
         // downgrade (older than this build, e.g. a development build after the tag),
