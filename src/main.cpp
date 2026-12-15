@@ -110,7 +110,8 @@ static std::function<void()> withStoveLock(void (*fn)())
             bool xs = loxFromLoxone();
             bool lox = xs || (loxCfg.host.length() && ip == loxCfg.host);
             snprintf(src, sizeof(src), "%s %s (%s %s)%s", lox ? "Loxone" : "web/API", ip.c_str(),
-                     wm.server->method() == HTTP_GET ? "GET" : wm.server->method() == HTTP_POST ? "POST" : "other", wm.server->uri().c_str(),
+                     wm.server->method() == HTTP_GET ? "GET" : wm.server->method() == HTTP_POST ? "POST" : wm.server->method() == HTTP_PUT ? "PUT"
+                     : wm.server->method() == HTTP_DELETE ? "DELETE" : wm.server->method() == HTTP_PATCH ? "PATCH" : "other", wm.server->uri().c_str(),
                      xs ? " X-Source" : "");
             CmdSource cs(src);
             fn();
