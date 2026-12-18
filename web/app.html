@@ -1086,7 +1086,7 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     fanSet:"Room fan (set)", fanActual:"Room fan (actual)", fanRunsAt:"Running at {0}", fanRunsLow:"Running at low power ({0})", fanRunsPower:"Running at {0} (power {1})", fanWaitHeat:"Waiting until the stove is hot enough", fanStopped:"Not running", flameMod:"Modulating: running at {0}", flameNow:"Running at {0}", flameOut:"No flame at the moment",
     bt:"Bluetooth (firmware update)", btOn:"On for a firmware update – {0}", btOnNoWifi:"On – no WiFi; off once WiFi is back", btOff:"Off – on for 10 min with this switch or the button 4×", btUpdating:"Firmware update over Bluetooth running", btGone:"Not available until the next restart", btMin:"{0} min left", btOnToast:"Bluetooth on for 10 min", btOffToast:"Bluetooth off",
     h_bt:"Bluetooth is only used for a firmware update (scripts/ble_ota_upload.py or ble_ota.py, with the API key) and is off normally: the Bluetooth stack takes about 50 KB of memory, too much next to WiFi and the web app. It goes on for 10 min with this switch, by pressing the button on the board 4 times or with POST /api/bluetooth?active=true, and by itself when WiFi has not been connected for 60 s (then until WiFi is back). LED1 shows a blue double flash while it is on. It never switches off during an update.",
-    serviceOf:"{0} / 2000 h", tpHour:"Hour", tpMin:"Minutes", tpOff:"OFF", tpDone:"Done",
+    serviceOf:"{0} / 2000 h", serviceResetQ:"Set the service counter ({0} h) to 0? Do this after the service, like Installer > Reset mem uren on the remote. Total hours and starts stay.", serviceResetDone:"Service counter set to 0", tpHour:"Hour", tpMin:"Minutes", tpOff:"OFF", tpDone:"Done",
     h_service:"After 2000 operating hours the remote shows SERVICE when the stove is off: have the stove serviced by an authorised service centre. The stove can still be used.\nThe scheduled maintenance must also be done at least once a year, and before using the stove after a long period of inactivity.\nYourself: glass and brazier daily, ash pan every 2 days, combustion chamber and remote control batteries yearly.\nDealer (yearly): flue gas chamber, flue and flue system, air supply, ventilation and fans, electrical parts, seals.\nThe value shown is the stove's interval counter; that it is the counter for the SERVICE message is an assumption.",
     h_setPoint:"When the room reaches this temperature the stove modulates down to minimum power (7 – 30 °C). The temperature is measured by the sensor chosen in the MULTICOMFORT menu on the remote: remote control, stove or wireless sensor.",
     h_flame:"Flame power 1 – 4. When the set point is reached the stove modulates to minimum power, but the selected level stays on the display. The actual power is shown under the buttons and in the history.",
@@ -1301,7 +1301,7 @@ pelLeft:"Pellets in de bak", pelLearning:"wordt gemeten: vul bij bij het pellet-
     fanSet:"Ventilator (ingesteld)", fanActual:"Ventilator (werkelijk)", fanRunsAt:"Draait op {0}", fanRunsLow:"Draait op laag vermogen ({0})", fanRunsPower:"Draait op {0} (vermogen {1})", fanWaitHeat:"Wacht tot de kachel warm genoeg is", fanStopped:"Draait niet", flameMod:"Moduleert: brandt nu op {0}", flameNow:"Brandt nu op {0}", flameOut:"Brandt momenteel niet",
     bt:"Bluetooth (firmware-update)", btOn:"Aan voor een firmware-update – {0}", btOnNoWifi:"Aan – geen WiFi; gaat uit zodra WiFi terug is", btOff:"Uit – 10 min aan met deze schakelaar of 4× op de knop", btUpdating:"Firmware-update via Bluetooth bezig", btGone:"Niet beschikbaar tot de volgende herstart", btMin:"nog {0} min", btOnToast:"Bluetooth 10 min aan", btOffToast:"Bluetooth uit",
     h_bt:"Bluetooth dient alleen nog voor een firmware-update (scripts/ble_ota_upload.py of ble_ota.py, met de API-key) en staat normaal uit: de Bluetooth-stack neemt ongeveer 50 KB geheugen, te veel naast WiFi en de webapp. Het gaat 10 min aan met deze schakelaar, door 4× op de knop van het bord te drukken of met POST /api/bluetooth?active=true, en vanzelf als WiFi 60 s niet verbonden is (dan tot WiFi terug is). LED1 knippert dubbel blauw zolang het aan is. Tijdens een update gaat het nooit uit.",
-    serviceOf:"{0} / 2000 u", tpHour:"Uur", tpMin:"Minuten", tpOff:"OFF", tpDone:"Klaar",
+    serviceOf:"{0} / 2000 u", serviceResetQ:"De onderhoudsteller ({0} u) op 0 zetten? Doe dit na het onderhoud, zoals Installateur > Reset mem uren op de afstandsbediening. Totale uren en starts blijven.", serviceResetDone:"Onderhoudsteller op 0 gezet", tpHour:"Uur", tpMin:"Minuten", tpOff:"OFF", tpDone:"Klaar",
     h_service:"Na 2000 werkingsuren toont de afstandsbediening SERVICE wanneer de kachel uit staat: laat de kachel onderhouden door een erkend servicecentrum. De kachel kan wel verder gebruikt worden.\nHet geprogrammeerde onderhoud moet ook minstens één keer per jaar gebeuren, en vóór het opstarten na een lange periode van stilstand.\nZelf: glas en brandkorf dagelijks, aslade om de 2 dagen, verbrandingskamer en batterijen van de afstandsbediening jaarlijks.\nDealer (jaarlijks): rookgaskamer, rookgasafvoer en -systeem, luchttoevoer, ventilatiesysteem en ventilatoren, elektrische onderdelen, afdichtingen.\nDe getoonde waarde is de intervalteller van de kachel; dat het om de teller voor de SERVICE-melding gaat, is een aanname.",
     h_setPoint:"Bij het bereiken van deze temperatuur schakelt de kachel naar het minimumvermogen (7 – 30 °C). De temperatuur wordt gemeten door de sensor die in het menu MULTICOMFORT van de afstandsbediening gekozen is: afstandsbediening, kachel of wireless sensor.",
     h_flame:"Brandkracht 1 – 4. Bij het bereiken van de gewenste temperatuur moduleert de kachel naar het minimumvermogen, maar het ingestelde niveau blijft op het display staan. Het werkelijke vermogen staat onder de knoppen en in de geschiedenis.",
@@ -1566,6 +1566,17 @@ async function pelletsAsk(param, question, def, doneKey) {
 async function resetCounters(params, label) {
   if (!confirm(t("resetConfirm", label))) return;
   try { await write(t("resetDone", label), "POST", "/api/diag/reset", params); } catch (_) {}
+}
+// Service counter with a reset (POST /api/service?reset=true, like the remote's Installer > Reset mem uren)
+function serviceCell(h) {
+  const sp = el("span", ""); sp.appendChild(pill(t("serviceOf", h), h >= 2000 ? "warn" : ""));
+  const b = el("button", "mini", t("reset")); b.type = "button";
+  b.onclick = async () => {
+    if (!confirm(t("serviceResetQ", h))) return;
+    b.disabled = true;
+    try { await write(t("serviceResetDone"), "POST", "/api/service", { reset: "true" }); } catch (_) { b.disabled = false; }
+  };
+  sp.appendChild(b); return sp;
 }
 function pill(text, cls) { const s = document.createElement("span"); s.className = "pill " + (cls || ""); s.textContent = text; return s; }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
@@ -3333,7 +3344,7 @@ function render(s) {
     ...(s.controller && s.controller.chipTemp !== undefined ? [[t("chipTemp"), s.controller.chipTemp == null ? "–" : fmtTemp(s.controller.chipTemp), true]] : []),
     [t("ctrlBuilt"), s.controller && s.controller.built ? (d => fmtDate(d) + " " + fmtHM(d))(new Date(s.controller.built)) : "–", true], [t("starts"), s.numberOfStarts ?? "–"], [t("hours"), s.totalRuntime ?? "–"],
     [withHelp(t("service"), "h_service"), s.hoursSinceLastService != null
-      ? pill(t("serviceOf", s.hoursSinceLastService), s.hoursSinceLastService >= 2000 ? "warn" : "") : "–"],
+      ? serviceCell(s.hoursSinceLastService) : "–"],
     [t("uptime"), s.uptime ? s.uptime.human : "–", true],
     ...(s.controller && s.controller.resetReason ? [[t("lastStart"), s.controller.crashCount && /crash|watchdog|brown/.test(s.controller.resetReason) ? pill(s.controller.resetReason, "warn") : s.controller.resetReason, true],
       [t("ctrlStarts"), s.controller.crashCount ? withReset(t("ctrlStartsVal", s.controller.bootCount, s.controller.crashCount), () => resetCounters({ crashes: true }, t("crashCounter")))

@@ -285,6 +285,57 @@ void handleRouteBeep()
     wm.server->send(405);
 }
 
+// Service counter (hours since the last service, EEPROM 0xE7 low / 0xE8 high; RAM 0xB7 / 0xB8 a copy).
+// GET: the counter. POST ?reset=true: what the remote's Installer > "Reset mem uren" does (code p0):
+// measured 18/12/2026 with a dump before and after: only EEPROM 0xE7 and 0xE8 went to 0 (and the
+// RAM copy with them); total hours, starts and the rest of the EEPROM stayed. High byte first, so
+// the counter is never a mix of old and new (e.g. 467 -> 211 -> 0 instead of 467 -> 256 -> 0).
+static int readServiceHours(byte type, byte lo, byte hi)
+{
+    int l = stove.read(type, lo), h = stove.read(type, hi);
+    return l >= 0 && h >= 0 ? l | (h << 8) : -1;
+}
+// Writes 0, reads back. true when the stove confirmed and the counter reads 0. Used by the web route and telnet.
+static bool serviceCounterReset(int& before, int& after)
+{
+    before = readServiceHours(eeprom, hoursSinceLastServiceAddr, hoursSinceLastServiceAddrHigh);
+    bool ok = stove.write(eeprom, hoursSinceLastServiceAddrHigh, 0) && stove.write(eeprom, hoursSinceLastServiceAddr, 0);
+    after = readServiceHours(eeprom, hoursSinceLastServiceAddr, hoursSinceLastServiceAddrHigh);
+    if (after >= 0) cachedHoursSinceLastService = after;
+    ok = ok && after == 0;
+    LOGI("stove", "service counter reset: %d h -> %d h%s", before, after, ok ? "" : " - FAILED");
+    return ok;
+}
+void handleRouteService()
+{
+    StaticJsonDocument<256> json;
+    int code = 200;
+    if (wm.server->method() == HTTP_POST)
+    {
+        if (wm.server->arg("reset") != "true")
+        {
+            json["result"] = "failed - expected reset=true";
+            sendJson(400, json);
+            return;
+        }
+        int before, after;
+        bool ok = serviceCounterReset(before, after);
+        json["result"] = ok ? "success" : "failed - the stove did not confirm the write";
+        json["before"] = before;
+        code = ok ? 200 : 500;
+    }
+    else if (wm.server->method() != HTTP_GET)
+    {
+        wm.server->send(405);
+        return;
+    }
+    int h = readServiceHours(eeprom, hoursSinceLastServiceAddr, hoursSinceLastServiceAddrHigh);
+    if (h >= 0) { cachedHoursSinceLastService = h; json["hoursSinceLastService"] = h; } else json["hoursSinceLastService"] = nullptr;
+    int r = readServiceHours(ram, 0xB7, 0xB8);
+    if (r >= 0) json["ramCopy"] = r; else json["ramCopy"] = nullptr;
+    sendJson(code, json);
+}
+
 void handleRouteSetpoint()
 {
     StaticJsonDocument<128> json;

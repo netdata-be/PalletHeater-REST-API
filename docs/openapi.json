@@ -1098,6 +1098,144 @@
         }
       }
     },
+    "/api/service": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Get the service counter (hours since the last service)",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string"
+                    },
+                    "before": {
+                      "type": "integer",
+                      "description": "Counter before the reset (POST only)",
+                      "nullable": true
+                    },
+                    "hoursSinceLastService": {
+                      "type": "integer",
+                      "description": "Hours since the last service (EEPROM 0xE7/0xE8), null on a read error",
+                      "nullable": true
+                    },
+                    "ramCopy": {
+                      "type": "integer",
+                      "description": "The stove's RAM copy (0xB7/0xB8)",
+                      "nullable": true
+                    }
+                  }
+                },
+                "example": {
+                  "hoursSinceLastService": 467,
+                  "ramCopy": 467
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Reset the service counter to 0 (like Installer > Reset mem uren on the remote)",
+        "description": "Writes 0 to EEPROM 0xE8 and 0xE7 and reads them back. Measured with a dump before and after a reset on the remote: only these registers (and their RAM copy) change.",
+        "parameters": [
+          {
+            "name": "reset",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "example": "true"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string"
+                    },
+                    "before": {
+                      "type": "integer",
+                      "description": "Counter before the reset (POST only)",
+                      "nullable": true
+                    },
+                    "hoursSinceLastService": {
+                      "type": "integer",
+                      "description": "Hours since the last service (EEPROM 0xE7/0xE8), null on a read error",
+                      "nullable": true
+                    },
+                    "ramCopy": {
+                      "type": "integer",
+                      "description": "The stove's RAM copy (0xB7/0xB8)",
+                      "nullable": true
+                    }
+                  }
+                },
+                "example": {
+                  "result": "success",
+                  "before": 467,
+                  "hoursSinceLastService": 0,
+                  "ramCopy": 0
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "reset=true missing",
+            "content": {
+              "application/json": {
+                "example": {
+                  "result": "failed - expected reset=true"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The stove did not confirm the write",
+            "content": {
+              "application/json": {
+                "example": {
+                  "result": "failed - the stove did not confirm the write",
+                  "before": 467,
+                  "hoursSinceLastService": 467,
+                  "ramCopy": 467
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Busy"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/api/time": {
       "get": {
         "tags": [

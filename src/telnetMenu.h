@@ -363,6 +363,13 @@ static void tmClockYes()
     getStoveDateTime();
     tmMsgSet(true, "Stove clock set to " + fmtTime(time(nullptr), "%d/%m/%Y %H:%M:%S") + ".");
 }
+static void tmServiceResetYes()
+{
+    int before, after;
+    bool ok = serviceCounterReset(before, after);
+    if (ok) tmMsgSet(true, String("Service counter set to 0 (was ") + before + " h).");
+    else    tmMsgSet(false, after >= 0 ? String("Service counter not reset: it reads ") + after + " h." : String("Service counter not reset (no answer from the stove)."));
+}
 
 static void tmCtlValue(int i, String& v)
 {
@@ -377,6 +384,7 @@ static void tmCtlValue(int i, String& v)
     case 6: { const char* l = pc::combustionQualityLabel(cachedCombustionQuality); v = l ? l : "?"; break; }
     case 7: fmtPq(cachedPelletQuality, v); break;
     case 8: fmtOnOff(cachedBeepEnabled, v); break;
+    case 10: v = String(cachedHoursSinceLastService) + " h"; break;
     case 9: if (stoveTimeReadMs) { long d = (long)(ntpTimeNow() - stoveTimeNow()); v = String(labs(d)) + " s " + (d >= 0 ? "behind" : "ahead of") + " NTP"; } break;
     }
 }
@@ -404,6 +412,9 @@ static void tmCtlOpen(int i)
         if (time(nullptr) <= 1700000000) { tmMsgSet(false, "No valid NTP time yet."); return; }
         tmConfirmStart("   Set the stove clock to " + fmtTime(time(nullptr), "%d/%m/%Y %H:%M:%S") + " (NTP)?", tmClockYes);
         break;
+    case 10:
+        tmConfirmStart(String("   Set the service counter (") + cachedHoursSinceLastService + " h) to 0?\n\n   Do this after the service, like Installer > Reset mem uren on the remote.\n   Total hours and starts stay.", tmServiceResetYes);
+        break;
     }
 }
 static const TmItem TM_CTL_ITEMS[] = {
@@ -417,6 +428,7 @@ static const TmItem TM_CTL_ITEMS[] = {
     { "Pellet quality",        tmCtlValue, tmCtlOpen, "Pellets per auger cycle: -5 .. +5", TI_EDIT },
     { "Beep",                  tmCtlValue, tmCtlOpen, "Beep of the stove on key presses", TI_EDIT },
     { "Sync stove clock",      tmCtlValue, tmCtlOpen, "Set the stove clock to the NTP time (the timers run on it)", TI_ACT },
+    { "Reset service counter", tmCtlValue, tmCtlOpen, "Hours since the service to 0, after the service (asks for confirmation)", TI_ASK },
 };
 static const TmMenu TM_CONTROL = { "Control", TM_CTL_ITEMS, sizeof(TM_CTL_ITEMS) / sizeof(TM_CTL_ITEMS[0]), nullptr, 2000 };
 

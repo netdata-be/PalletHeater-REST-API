@@ -151,6 +151,7 @@ static void registerRoutes()
     wm.server->on("/api/remote", authed(withStoveLock(handleRouteRemote)));
     wm.server->on("/api/burn", authed(withStoveLock(handleRouteBurn)));
     wm.server->on("/api/beep", authed(withStoveLock(handleRouteBeep)));
+    wm.server->on("/api/service", authed(withStoveLock(handleRouteService)));
     wm.server->on("/api/setpoint", authed(loxEcho(withStoveLock(handleRouteSetpoint))));
     wm.server->on("/api/timers",     authed(withStoveLock(handleRouteTimers)));
     wm.server->on("/api/timers/pr1", authed(withStoveLock(handleRouteTimer)));
