@@ -1588,6 +1588,7 @@ static const TmItem TM_BZ_EV_ITEMS[BZ_EVENTS] = {
     { "Start-up",                  tmBzEvValue, tmBzEvOpen, "End of a normal start (not after a crash)", TI_MENU },
     { "Bluetooth on (update)",     tmBzEvValue, tmBzEvOpen, nullptr, TI_MENU },
     { "Bluetooth off",             tmBzEvValue, tmBzEvOpen, nullptr, TI_MENU },
+    { "Service counter reset",     tmBzEvValue, tmBzEvOpen, "The hours since the service set to 0 (web app, API, telnet)", TI_MENU },
 };
 extern const TmMenu TM_BZ_EVENTS = { "Buzzer events", TM_BZ_EV_ITEMS, BZ_EVENTS, nullptr, 0 };
 static void tmBzOneInfo() { tkv("Event", "%s", TM_BZ_EV_ITEMS[tmBzEvent].label); }

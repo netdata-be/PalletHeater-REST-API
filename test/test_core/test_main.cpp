@@ -863,6 +863,17 @@ static void test_beep_presets()
     for (int s = 0; s < wt.count; s++) ms += wt.steps[s].onMs + wt.steps[s].offMs;
     TEST_ASSERT_TRUE(ms >= 14000 && ms <= 16000);
     TEST_ASSERT_EQUAL(1, wt.repeat);
+    // the jingles and melodies added for the library: each plays once, at most 15 s
+    const char* added[] = { "fanfare", "sparkle", "power_up", "laser", "level_up", "sad", "doorbell", "bubble",
+                            "ode_to_joy", "fur_elise", "westminster", "entertainer" };
+    for (const char* a : added) {
+        int i = pc::beepPresetIndex(a);
+        TEST_ASSERT_TRUE_MESSAGE(i >= 0, a);
+        uint32_t t = 0;
+        for (int s = 0; s < p[i].count; s++) t += p[i].steps[s].onMs + p[i].steps[s].offMs;
+        TEST_ASSERT_TRUE_MESSAGE(t > 0 && t <= 15000, a);
+        TEST_ASSERT_EQUAL(1, p[i].repeat);
+    }
     TEST_ASSERT_EQUAL(-1, pc::beepPresetIndex("nope"));
     TEST_ASSERT_EQUAL(-1, pc::beepPresetIndex(nullptr));
 }

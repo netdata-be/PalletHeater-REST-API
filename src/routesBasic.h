@@ -304,6 +304,7 @@ static bool serviceCounterReset(int& before, int& after)
     if (after >= 0) cachedHoursSinceLastService = after;
     ok = ok && after == 0;
     LOGI("stove", "service counter reset: %d h -> %d h%s", before, after, ok ? "" : " - FAILED");
+    if (ok) buzzerServiceReset();   // buzzer event serviceReset (board only)
     return ok;
 }
 void handleRouteService()

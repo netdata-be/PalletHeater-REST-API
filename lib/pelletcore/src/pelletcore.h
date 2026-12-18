@@ -968,12 +968,64 @@ inline const BeepPreset* beepPresets(int& count)
     // start-up: a quick major arpeggio up, a bounce, the high note held (~1.1 s)
     static const BeepStep happy[]   = { { 2093, 80, 15 }, { 2637, 80, 15 }, { 3136, 80, 15 }, { 4186, 160, 60 },
                                         { 3136, 80, 15 }, { 4186, 320, 0 } };
+    // Retro game style, own compositions (not taken from any game):
+    // fanfare: "da-da-da DAA, da DAAA" on G / C (~1.3 s)
+    static const BeepStep fanfare[] = { { 3136, 80, 20 }, { 3136, 80, 20 }, { 3136, 80, 20 }, { 4186, 300, 60 },
+                                        { 3136, 120, 20 }, { 4186, 450, 0 } };
+    // sparkle: a fast run up to a bright note (~0.3 s)
+    static const BeepStep sparkle[] = { { 3136, 40, 0 }, { 3520, 40, 0 }, { 4186, 40, 0 }, { 4699, 40, 0 }, { 5274, 160, 0 } };
+    // power_up: a sweep 1.6 -> 4.8 kHz (~0.4 s); laser: 5 -> 1.5 kHz, fast (~0.2 s)
+    static const BeepStep powerUp[] = { { 1600, 25, 0 }, { 1800, 25, 0 }, { 2000, 25, 0 }, { 2200, 25, 0 }, { 2400, 25, 0 },
+                                        { 2600, 25, 0 }, { 2800, 25, 0 }, { 3000, 25, 0 }, { 3200, 25, 0 }, { 3400, 25, 0 },
+                                        { 3600, 25, 0 }, { 3800, 25, 0 }, { 4000, 25, 0 }, { 4200, 25, 0 }, { 4400, 25, 0 },
+                                        { 4600, 25, 0 }, { 4800, 120, 0 } };
+    static const BeepStep laser[]   = { { 5000, 18, 0 }, { 4600, 18, 0 }, { 4200, 18, 0 }, { 3800, 18, 0 }, { 3500, 18, 0 },
+                                        { 3200, 18, 0 }, { 2900, 18, 0 }, { 2600, 18, 0 }, { 2300, 18, 0 }, { 2000, 18, 0 },
+                                        { 1750, 18, 0 }, { 1500, 18, 0 } };
+    // level_up: major arpeggios on C, D and E, the last one ending high (~1 s)
+    static const BeepStep levelUp[] = { { 2093, 60, 10 }, { 2637, 60, 10 }, { 3136, 60, 40 },
+                                        { 2349, 60, 10 }, { 2960, 60, 10 }, { 3520, 60, 40 },
+                                        { 2637, 60, 10 }, { 3322, 60, 10 }, { 3951, 60, 10 }, { 5274, 300, 0 } };
+    // sad: four slow notes down by semitones, the last one long (~2 s)
+    static const BeepStep sad[]     = { { 3136, 300, 40 }, { 2960, 300, 40 }, { 2794, 300, 40 }, { 2637, 900, 0 } };
+    // doorbell: ding - dong
+    static const BeepStep doorbell[] = { { 3322, 400, 50 }, { 2637, 700, 0 } };
+    // bubble: a quick wobble between two tones (~0.4 s)
+    static const BeepStep bubble[]  = { { 2000, 30, 0 }, { 3000, 30, 0 }, { 2200, 30, 0 }, { 3300, 30, 0 }, { 2400, 30, 0 },
+                                        { 3600, 30, 0 }, { 2600, 30, 0 }, { 4000, 30, 0 }, { 2800, 30, 0 }, { 4400, 120, 0 } };
+    // Public domain melodies, approximations by ear, transposed to the loud range of the transducer:
+    // Beethoven, Ode to Joy (1824), first phrase in C
+    static const BeepStep ode[]     = { { 2637, 250, 30 }, { 2637, 250, 30 }, { 2794, 250, 30 }, { 3136, 250, 30 },
+                                        { 3136, 250, 30 }, { 2794, 250, 30 }, { 2637, 250, 30 }, { 2349, 250, 30 },
+                                        { 2093, 250, 30 }, { 2093, 250, 30 }, { 2349, 250, 30 }, { 2637, 250, 30 },
+                                        { 2637, 380, 40 }, { 2349, 120, 20 }, { 2349, 550, 0 } };
+    // Beethoven, Für Elise (1810), the opening in A minor
+#define PC_FE { 2637, 130, 20 }, { 2489, 130, 20 }, { 2637, 130, 20 }, { 2489, 130, 20 }, { 2637, 130, 20 }, \
+    { 1976, 130, 20 }, { 2349, 130, 20 }, { 2093, 130, 20 }, { 1760, 400, 150 }
+    static const BeepStep elise[]   = { PC_FE, { 1047, 130, 20 }, { 1319, 130, 20 }, { 1760, 130, 20 }, { 1976, 400, 150 },
+                                        { 1319, 130, 20 }, { 1661, 130, 20 }, { 1976, 130, 20 }, { 2093, 400, 150 }, PC_FE };
+#undef PC_FE
+    // Westminster Quarters (1793), the four changes of the full hour in E
+    static const BeepStep westminster[] = { { 2637, 420, 40 }, { 3322, 420, 40 }, { 2960, 420, 40 }, { 1976, 800, 120 },
+                                            { 2637, 420, 40 }, { 2960, 420, 40 }, { 3322, 420, 40 }, { 2637, 800, 120 },
+                                            { 3322, 420, 40 }, { 2637, 420, 40 }, { 2960, 420, 40 }, { 1976, 800, 120 },
+                                            { 1976, 420, 40 }, { 2960, 420, 40 }, { 3322, 420, 40 }, { 2637, 1100, 0 } };
+    // Joplin, The Entertainer (1902), the opening
+    static const BeepStep entertainer[] = { { 2349, 100, 10 }, { 2489, 100, 10 }, { 2637, 100, 10 }, { 4186, 200, 20 },
+                                            { 2637, 100, 10 }, { 4186, 200, 20 }, { 2637, 100, 10 }, { 4186, 600, 120 },
+                                            { 4186, 100, 10 }, { 4699, 100, 10 }, { 4978, 100, 10 }, { 5274, 100, 10 },
+                                            { 4186, 100, 10 }, { 4699, 100, 10 }, { 5274, 200, 20 }, { 3951, 100, 10 },
+                                            { 4699, 200, 20 }, { 4186, 600, 0 } };
 #define PC_BEEP(n, s, r) { n, s, (uint8_t)(sizeof(s) / sizeof(s[0])), r }
     static const BeepPreset P[] = {
         PC_BEEP("click", click, 1), PC_BEEP("beep", beep, 1), PC_BEEP("double", dbl, 1),
         PC_BEEP("rising", rising, 1), PC_BEEP("falling", falling, 1), PC_BEEP("two_tone", twoTone, 1),
         PC_BEEP("chime", chime, 1), PC_BEEP("tick", tick, 1), PC_BEEP("pip", pip, 1), PC_BEEP("long", lng, 1),
         PC_BEEP("alarm", alarm, 0), PC_BEEP("siren", siren, 0), PC_BEEP("william_tell", tell, 1), PC_BEEP("happy", happy, 1),
+        PC_BEEP("fanfare", fanfare, 1), PC_BEEP("sparkle", sparkle, 1), PC_BEEP("power_up", powerUp, 1), PC_BEEP("laser", laser, 1),
+        PC_BEEP("level_up", levelUp, 1), PC_BEEP("sad", sad, 1), PC_BEEP("doorbell", doorbell, 1), PC_BEEP("bubble", bubble, 1),
+        PC_BEEP("ode_to_joy", ode, 1), PC_BEEP("fur_elise", elise, 1), PC_BEEP("westminster", westminster, 1),
+        PC_BEEP("entertainer", entertainer, 1),
     };
 #undef PC_BEEP
     count = (int)(sizeof(P) / sizeof(P[0]));

@@ -338,7 +338,7 @@ curl -X POST "http://openpelletbridge.local/api/service?reset=true"
 # {"result":"success","before":467,"hoursSinceLastService":0,"ramCopy":0}
 ```
 
-`POST ?reset=true` sets the counter to 0, like *Installer > Reset mem uren* (code p0) on the remote: it writes 0 to EEPROM `0xE8` and then `0xE7` and reads them back. Measured on 18/12/2026 with a full RAM + EEPROM dump before and after a reset on the remote: only these two EEPROM registers changed (and their RAM copy `0xB7` / `0xB8`); total hours and starts stay. `ramCopy` is that RAM copy: the stove updates it itself within about 2 s of the write (tested 18/12/2026: 3 h → 0 through this route, EEPROM and RAM copy both 0); after a reset the answer waits up to 3 s for it. `400` without `reset=true`, `500` when the stove does not confirm the write or the counter does not read back 0. The web app has a reset button next to the service counter (Device card), the telnet menu has *Control > Reset service counter*.
+`POST ?reset=true` sets the counter to 0, like *Installer > Reset mem uren* (code p0) on the remote: it writes 0 to EEPROM `0xE8` and then `0xE7` and reads them back. Measured on 18/12/2026 with a full RAM + EEPROM dump before and after a reset on the remote: only these two EEPROM registers changed (and their RAM copy `0xB7` / `0xB8`); total hours and starts stay. `ramCopy` is that RAM copy: the stove updates it itself within about 2 s of the write (tested 18/12/2026: 3 h → 0 through this route, EEPROM and RAM copy both 0); after a reset the answer waits up to 3 s for it. `400` without `reset=true`, `500` when the stove does not confirm the write or the counter does not read back 0. The web app has a reset button next to the service counter (Device card), the telnet menu has *Control > Reset service counter*. On the board a successful reset plays the buzzer event `serviceReset` ([`/api/buzzer`](#apibuzzer)).
 
 ### `/api/time`
 
@@ -722,7 +722,7 @@ curl http://openpelletbridge.local/api/buzzer
 #  "events":{"button":{"enabled":true,"preset":"click"},"success":{"enabled":true,"preset":"rising"},
 #            "reserve":{"enabled":true,"preset":"two_tone"},"countdown":{"enabled":true,"preset":"tick"},
 #            "alarm":{"enabled":true,"preset":"alarm"}},
-#  "presets":["click","beep","double","rising","falling","two_tone","chime","tick","pip","long","alarm","siren","william_tell","happy"],
+#  "presets":["click","beep","double","rising","falling","two_tone","chime","tick","pip","long","alarm","siren","william_tell","happy","fanfare","sparkle","power_up","laser","level_up","sad","doorbell","bubble","ode_to_joy","fur_elise","westminster","entertainer"],
 #  "playing":null,"muted":false}
 
 curl -X POST "http://openpelletbridge.local/api/buzzer?volume=60&quiet=true&quietFrom=22:30&quietTo=07:00"
@@ -737,7 +737,7 @@ curl -X POST "http://openpelletbridge.local/api/buzzer?stop=1"
 | `volume` | `0` – `100` (%; 100 = 50 % PWM duty, the loudest) |
 | `quiet`, `quietFrom`, `quietTo` | Quiet hours on / off, from / to `HH:MM` local time (across midnight when from > to) |
 | `quietAlarms` | `true`: alarm and countdown still sound in the quiet hours |
-| `<event>` | `true` / `false` per event: `button`, `success`, `reserve`, `countdown`, `alarm`, `updateStart`, `updateFailed`, `boot`, `bluetoothOn`, `bluetoothOff` |
+| `<event>` | `true` / `false` per event: `button`, `success`, `reserve`, `countdown`, `alarm`, `updateStart`, `updateFailed`, `boot`, `bluetoothOn`, `bluetoothOff`, `serviceReset` |
 | `<event>Preset` | The sound of the event, one of `presets`, e.g. `alarmPreset=siren` |
 | `play` | Play a preset now (a test: also when the buzzer is off or in quiet hours; a repeating preset 3 times) |
 | `test` | Play the sound of an event (after the settings in the same request); `countdown` plays a 12 s countdown |
@@ -757,8 +757,9 @@ Only the given parameters change; the answer is the state as with GET, plus `res
 | `boot` | End of a normal start (not after a crash, watchdog or brown-out) | `happy` |
 | `bluetoothOn` | Bluetooth switched on for a firmware update ([`/api/bluetooth`](#apibluetooth): button 4×, web app, without WiFi) | `chime` |
 | `bluetoothOff` | Bluetooth switched off again (not when a network update stops it) | `falling` |
+| `serviceReset` | The service counter was set to 0 ([`/api/service`](#apiservice): web app, API, telnet) | `fanfare` |
 
-A higher event interrupts a lower one (alarm > countdown > reserve > success > button); a test plays above all, the update and start-up sounds too. The update and start-up sounds stay silent in the quiet hours. A controller that saved its buzzer settings before `updateStart`, `updateFailed`, `boot`, `bluetoothOn` and `bluetoothOff` existed gets them switched on.
+A higher event interrupts a lower one (alarm > countdown > reserve > success > button); a test plays above all, the update and start-up sounds too. The update and start-up sounds stay silent in the quiet hours. A controller that saved its buzzer settings before `updateStart`, `updateFailed`, `boot`, `bluetoothOn` and `bluetoothOff` existed gets them switched on, and so `serviceReset` (NVS `evN`: the number of events when the settings were saved). The settings are in the NVS namespace `buzzer` and so in the full backup ([`/api/backup`](#apibackup)) and its restore.
 
 ### `/api/loxone`
 
@@ -929,7 +930,7 @@ curl -X POST -H "X-API-Key: $KEY" "http://openpelletbridge.local/api/button?acti
 | 12 – 16 s | red, green, blue, white (1 s each) | the same |
 | 16 – 20 s | rainbow | rainbow, half a wheel ahead |
 
-Every press of the button flashes both LEDs white and plays the next buzzer sound (`click`, `beep`, … `siren`, `william_tell`, `happy`, then from the start; a press cuts a sound short), also with the buzzer off or in the quiet hours; the presses do nothing else meanwhile (no click, no LEDs / buzzer toggle). Holding the button 1 – 3 s stops the test, longer still counts down to the full reset. A chime marks the start, a falling tone the end; it ends by itself 5 min after the last press. While it runs, `GET` shows it under `test`:
+Every press of the button flashes both LEDs white and plays the next buzzer sound (`click`, `beep`, … `william_tell`, `happy`, `fanfare`, … `entertainer`, then from the start; a press cuts a sound short), also with the buzzer off or in the quiet hours; the presses do nothing else meanwhile (no click, no LEDs / buzzer toggle). Holding the button 1 – 3 s stops the test, longer still counts down to the full reset. A chime marks the start, a falling tone the end; it ends by itself 5 min after the last press. While it runs, `GET` shows it under `test`:
 
 ```bash
 curl -X POST "http://openpelletbridge.local/api/leds?test=true"

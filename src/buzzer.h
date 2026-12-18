@@ -11,6 +11,7 @@
 //   countdown  the stove counts down to act on an E-error    tick, every 1 s / 0.5 s / 0.25 s
 //              (RAM 0x30, see gError() in stoveCache.h)
 //   alarm      error confirmed, alarm state, pellets used up alarm, until cleared or muted
+//   serviceReset  the service counter set to 0 (/api/service, telnet)  fanfare
 // A higher priority interrupts a lower one (alarm > countdown > reserve > success > button).
 // Muting (button press or stop while an error sounds) holds until the error is gone.
 // Settings in NVS ("buzzer"), GET / POST /api/buzzer, MQTT (mqtt.h). Only on boards with
@@ -25,6 +26,7 @@ static inline void buzzerRoutes() {}
 uint32_t updateFeedback(int what, const char* src) { updatePhaseSet(what, src); return 0; }
 void buzzerBluetooth(bool) {}
 static inline void buzzerBootSound() {}
+static inline void buzzerServiceReset() {}
 
 #else
 
@@ -32,11 +34,12 @@ static inline void buzzerBootSound() {}
 #include <freertos/queue.h>
 
 // Events 0 - 4 from the start; 5 - 9 (firmware update start / failed, start-up, Bluetooth on /
-// off) play through updateFeedback() / buzzerBootSound() / buzzerBluetooth(), above everything. "success": the update is written
+// off) play through updateFeedback() / buzzerBootSound() / buzzerBluetooth(), above everything;
+// 10 (service counter reset) through buzzerServiceReset(). "success": the update is written
 // (right before the restart) and the new firmware is confirmed after the restart.
-enum { BZ_BUTTON, BZ_SUCCESS, BZ_RESERVE, BZ_COUNTDOWN, BZ_ALARM, BZ_UPD_START, BZ_UPD_FAILED, BZ_BOOT, BZ_BT_ON, BZ_BT_OFF, BZ_EVENTS };
-static const char* const BZ_EVENT_NAMES[BZ_EVENTS] = { "button", "success", "reserve", "countdown", "alarm", "updateStart", "updateFailed", "boot", "bluetoothOn", "bluetoothOff" };
-static const char* const BZ_EVENT_DEFAULT[BZ_EVENTS] = { "click", "rising", "two_tone", "tick", "alarm", "long", "falling", "happy", "chime", "falling" };
+enum { BZ_BUTTON, BZ_SUCCESS, BZ_RESERVE, BZ_COUNTDOWN, BZ_ALARM, BZ_UPD_START, BZ_UPD_FAILED, BZ_BOOT, BZ_BT_ON, BZ_BT_OFF, BZ_SERVICE, BZ_EVENTS };
+static const char* const BZ_EVENT_NAMES[BZ_EVENTS] = { "button", "success", "reserve", "countdown", "alarm", "updateStart", "updateFailed", "boot", "bluetoothOn", "bluetoothOff", "serviceReset" };
+static const char* const BZ_EVENT_DEFAULT[BZ_EVENTS] = { "click", "rising", "two_tone", "tick", "alarm", "long", "falling", "happy", "chime", "falling", "fanfare" };
 static const uint16_t BZ_EVENTS_ALL = (1 << BZ_EVENTS) - 1;
 static const int BZ_PRIO_TEST = BZ_EVENTS + 1;   // event priority = its index + 1, a test above all
 static const int BZ_LEDC_CH = 7, BZ_LEDC_BITS = 10;
@@ -83,7 +86,8 @@ static void buzzerLoad()
     c.volume      = p.getUChar("vol", 100);
     // "ev16": one bit per event. Saved by an older firmware ("ev", 8 bits; "ev8" once events 5 - 7
     // existed): the events added since are on
-    if (p.isKey("ev16")) c.evOn = p.getUShort("ev16") & BZ_EVENTS_ALL;
+    // "evN": how many events the firmware that saved "ev16" had (10 before serviceReset): the newer ones are on
+    if (p.isKey("ev16")) c.evOn = (p.getUShort("ev16") | (BZ_EVENTS_ALL & ~((1 << p.getUChar("evN", 10)) - 1))) & BZ_EVENTS_ALL;
     else if (p.isKey("ev")) {
         c.evOn = p.getUChar("ev") | (BZ_EVENTS_ALL & ~0xFF);
         if (!p.isKey("ev8")) c.evOn |= (1 << BZ_UPD_START) | (1 << BZ_UPD_FAILED) | (1 << BZ_BOOT);
@@ -95,7 +99,7 @@ static void buzzerLoad()
     bzMuteKey     = p.getInt("mute", 0);
     bzMuted       = bzMuteKey != 0;   // until the stove is read: then kept only for the same error
     for (int e = 0; e < BZ_EVENTS; e++) {   // by name: survives a change of the preset table
-        char k[4] = { 'p', (char)('0' + e), 0 };
+        char k[5]; snprintf(k, sizeof(k), "p%d", e);
         int i = pc::beepPresetIndex(p.getString(k, BZ_EVENT_DEFAULT[e]).c_str());
         c.preset[e] = (int8_t)(i >= 0 ? i : pc::beepPresetIndex(BZ_EVENT_DEFAULT[e]));
     }
@@ -105,9 +109,9 @@ static void buzzerLoad()
 static void buzzerSave(const BuzzerCfg& c)
 {
     Preferences p; p.begin("buzzer", false);
-    p.putBool("on", c.enabled); p.putUChar("vol", c.volume); p.putUShort("ev16", c.evOn);
+    p.putBool("on", c.enabled); p.putUChar("vol", c.volume); p.putUShort("ev16", c.evOn); p.putUChar("evN", BZ_EVENTS);
     p.putBool("qOn", c.quiet); p.putUShort("qFrom", c.quietFrom); p.putUShort("qTo", c.quietTo); p.putBool("qAlarm", c.quietAlarms);
-    for (int e = 0; e < BZ_EVENTS; e++) { char k[4] = { 'p', (char)('0' + e), 0 }; p.putString(k, bzPreset(c.preset[e])->name); }
+    for (int e = 0; e < BZ_EVENTS; e++) { char k[5]; snprintf(k, sizeof(k), "p%d", e); p.putString(k, bzPreset(c.preset[e])->name); }
     p.end();
     portENTER_CRITICAL(&bzMux); buzzerCfg = c; portEXIT_CRITICAL(&bzMux);
 }
@@ -116,6 +120,7 @@ static void bzSend(uint8_t kind, int arg = 0) { BzReq r = { kind, (int8_t)arg };
 static void buzzerPlay(int preset) { bzSend(BZQ_PLAY, preset); }   // a test: plays even when off / in quiet hours
 static void buzzerStop() { bzSend(BZQ_STOP); }                     // also mutes an error that sounds
 static void buzzerEvent(int ev) { bzSend(BZQ_EVENT, ev); }         // follows the settings
+static void buzzerServiceReset() { buzzerEvent(BZ_SERVICE); }      // the service counter was set to 0
 // Button press: mutes a sounding error, otherwise the button click
 static void buzzerButton() { if (bzErrorOn) buzzerStop(); else buzzerEvent(BZ_BUTTON); }
 // Buzzer on / off from the button (boardButton.h): saved, and confirmed with a rising /
