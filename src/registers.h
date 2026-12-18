@@ -176,6 +176,8 @@ static String registerName(byte type, byte addr)
         case 0xC4: return "Pellet contact";
         case 0xC6: return "Pellet reserve monitoring";
         case 0xE0: case 0xE1: case 0xE2: case 0xE3: case 0xE4: return String("Error memory ") + (addr - 0xE0 + 1);
+        case 0xE7: return "Hours since the service (low byte)";
+        case 0xE8: return "Hours since the service (high byte)";
         case 0xF8: return "Clock: day of week";
         case 0xF9: return "Clock: hour";
         case 0xFA: return "Clock: minute";

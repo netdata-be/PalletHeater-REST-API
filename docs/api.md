@@ -338,7 +338,7 @@ curl -X POST "http://openpelletbridge.local/api/service?reset=true"
 # {"result":"success","before":467,"hoursSinceLastService":0,"ramCopy":0}
 ```
 
-`POST ?reset=true` sets the counter to 0, like *Installer > Reset mem uren* (code p0) on the remote: it writes 0 to EEPROM `0xE8` and then `0xE7` and reads them back. Measured on 18/12/2026 with a full RAM + EEPROM dump before and after a reset on the remote: only these two EEPROM registers changed (and their RAM copy `0xB7` / `0xB8`); total hours and starts stay. `ramCopy` is that RAM copy as read after the request. `400` without `reset=true`, `500` when the stove does not confirm the write or the counter does not read back 0. The web app has a reset button next to the service counter (Device card), the telnet menu has *Control > Reset service counter*.
+`POST ?reset=true` sets the counter to 0, like *Installer > Reset mem uren* (code p0) on the remote: it writes 0 to EEPROM `0xE8` and then `0xE7` and reads them back. Measured on 18/12/2026 with a full RAM + EEPROM dump before and after a reset on the remote: only these two EEPROM registers changed (and their RAM copy `0xB7` / `0xB8`); total hours and starts stay. `ramCopy` is that RAM copy: the stove updates it itself within about 2 s of the write (tested 18/12/2026: 3 h → 0 through this route, EEPROM and RAM copy both 0); after a reset the answer waits up to 3 s for it. `400` without `reset=true`, `500` when the stove does not confirm the write or the counter does not read back 0. The web app has a reset button next to the service counter (Device card), the telnet menu has *Control > Reset service counter*.
 
 ### `/api/time`
 

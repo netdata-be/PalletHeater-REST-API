@@ -331,7 +331,9 @@ void handleRouteService()
     }
     int h = readServiceHours(eeprom, hoursSinceLastServiceAddr, hoursSinceLastServiceAddrHigh);
     if (h >= 0) { cachedHoursSinceLastService = h; json["hoursSinceLastService"] = h; } else json["hoursSinceLastService"] = nullptr;
+    // the stove copies the counter to RAM 0xB7 / 0xB8 itself, within about 2 s of the write (measured 18/12/2026)
     int r = readServiceHours(ram, 0xB7, 0xB8);
+    for (int i = 0; code == 200 && wm.server->method() == HTTP_POST && r != h && i < 15; i++) { delay(200); r = readServiceHours(ram, 0xB7, 0xB8); }
     if (r >= 0) json["ramCopy"] = r; else json["ramCopy"] = nullptr;
     sendJson(code, json);
 }
