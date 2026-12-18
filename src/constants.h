@@ -444,7 +444,8 @@ int cachedPelletQuality = 0;
 int cachedFumeFanRPM = 0;
 int cachedRemoteControlLastSeen = -1;
 int cachedWirelessSensor = -1;  // INSTELL WIRELESS: -1 unknown, 0 off, 1 on
-int cachedCurrentError = 0;     // RAM 0x33 as read, 0 = no active error
+int cachedCurrentError = 0;     // RAM 0x33, 0 = no active error; 0 too for the old error after a switch-on (pc::StaleError)
+int cachedCurrentErrorRaw = 0;  // RAM 0x33 as read
 // RAM 0x30: while RAM 0x33 shows an error, seconds until the stove acts on it (alarm /
 // switch-off). Verified 18/11/2026 with E1 (hopper lid open, stove working): 55 -> 19
 // at 1 per second, back to 55 when the lid was closed. Only read while 0x33 != 0.

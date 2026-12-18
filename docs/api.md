@@ -224,7 +224,7 @@ curl -X POST "http://openpelletbridge.local/api/power?state=on"
 |---|---|
 | `state` | `on`, `off` |
 
-- `on` only acts when the stove is `Off` (state 0); otherwise `202 Stove already on`.
+- `on` writes state `1` when the stove is off: `Off` (0), and also off after an error (8, 9, 10; the error need not be cleared). The error the stove still reports then is history once it starts: `currentError` and `pendingError` leave it out (also MQTT, Loxone, buzzer, push), until another error comes or the stove falls back into an error state. Already on (states 1 – 5, 7): `202 Stove already on`. In final cleaning (6): `409`, switch on once it is off. No answer from the stove: `503`.
 - `on` is refused with `409` while `currentError` is `PELLETS` (the stove switched itself off because the pellet reserve ran out): refill the hopper first. MQTT, Bluetooth and telnet refuse it the same way; the remote control and the stove's own timers are not affected.
 - `off` writes state `0` while starting / pellet loading and state `6` (final cleaning, the stove's own shut-down) while igniting, working, in brazier cleaning and in standby. When the stove is already off, in final cleaning or in an alarm (8, 9, 10), it writes nothing and returns `202`: an alarm is never reset this way (clear it on the stove).
 

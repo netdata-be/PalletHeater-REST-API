@@ -156,6 +156,26 @@ struct ErrorConfirm
     }
 };
 
+// The error the stove still reports after it was switched on again. After an error the stove is
+// off (0, or 8 / 9 / 10) and RAM 0x33 keeps the error; switched on, it starts normally and the
+// error is history. filter() returns the error to use: 0 while it is that old one. A new error
+// (another value, or 0 and back), or the stove falling back into an error state, counts again.
+struct StaleError
+{
+    int stale = 0;          // the old error, 0 = none
+    int prevState = -1;     // state at the previous call, -1 = unknown
+    int filter(int raw, int state)
+    {
+        bool wasOff = prevState == 0 || alarmState(prevState);
+        bool starts = state >= 1 && state <= 7;
+        if (state >= 0) prevState = state;
+        if (raw <= 0) { stale = 0; return raw; }
+        if (wasOff && starts) stale = raw;               // switched on: what it reports now is the old error
+        if (stale && (raw != stale || alarmState(state))) stale = 0;
+        return raw == stale ? 0 : raw;
+    }
+};
+
 // ── Combustion / pellet quality ────────────────────────────────────────────
 inline const char* combustionQualityLabel(int val)
 {

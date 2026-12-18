@@ -677,6 +677,33 @@ static void test_pellet_cost()
     TEST_ASSERT_EQUAL_FLOAT(0, c.stockBags);                // never below 0
 }
 
+static void test_stale_error()
+{
+    pc::StaleError f;
+    TEST_ASSERT_EQUAL(8, f.filter(8, 9));     // ignition failure, E7: shown
+    TEST_ASSERT_EQUAL(8, f.filter(8, 9));
+    TEST_ASSERT_EQUAL(0, f.filter(8, 1));     // switched on: starting, the old E7 is history
+    TEST_ASSERT_EQUAL(0, f.filter(8, 3));
+    TEST_ASSERT_EQUAL(0, f.filter(8, 4));
+    TEST_ASSERT_EQUAL(0, f.filter(8, 0));     // switched off again: still the old one
+    TEST_ASSERT_EQUAL(8, f.filter(8, 9));     // fails again: shown
+    pc::StaleError g;
+    g.filter(8, 9);
+    TEST_ASSERT_EQUAL(0, g.filter(8, 1));
+    TEST_ASSERT_EQUAL(2, g.filter(2, 4));     // a new error while working: shown
+    TEST_ASSERT_EQUAL(2, g.filter(2, 4));
+    pc::StaleError h;
+    h.filter(8, 4);                            // working with an error (countdown): shown, not old
+    TEST_ASSERT_EQUAL(8, h.filter(8, 4));
+    h.filter(0, 4);
+    TEST_ASSERT_EQUAL(8, h.filter(8, 4));     // gone and back: a new one
+    pc::StaleError k;
+    k.filter(8, 0);
+    TEST_ASSERT_EQUAL(0, k.filter(8, 1));
+    TEST_ASSERT_EQUAL(0, k.filter(0, 1));     // cleared
+    TEST_ASSERT_EQUAL(8, k.filter(8, 1));     // and back: counts again
+}
+
 static void test_bus_check()
 {
     const uint8_t tx[2] = { 0x00, 0x21 };
@@ -997,6 +1024,7 @@ int main(int, char**)
     RUN_TEST(test_room_source);
     RUN_TEST(test_room_feed);
     RUN_TEST(test_bus_check);
+    RUN_TEST(test_stale_error);
     RUN_TEST(test_beep_presets);
     RUN_TEST(test_beep_player_steps);
     RUN_TEST(test_beep_player_repeat_and_priority);

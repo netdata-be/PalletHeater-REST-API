@@ -276,14 +276,27 @@ String doStoveOn(int &http_code)
         LOGW("stove", "switch on refused (%s): pellets used up, refill the hopper first", cmdSource[0] ? cmdSource : clientIp().c_str());
         return "Refused: pellets used up (the stove switched itself off at the end of the pellet reserve) - refill the hopper first";
     }
-    if (stoveState == OFF)
+    switch (stoveState)
     {
-        if (stove.write(ram, stoveStateAddr, 1)) return "Powered on sent";
+    // off, also after an error (8, 9, 10): the stove starts normally; the error it still reports is
+    // history from then on (pc::StaleError, stoveCache.h)
+    case OFF:
+    case ALARM:
+    case IGNITION_FAILURE:
+    case ALARM_STATE:
+        if (stove.write(ram, stoveStateAddr, 1)) return stoveState == OFF ? "Powered on sent" : "Powered on sent (after an error)";
         http_code = 500;
         return "FAILED to send Power on";
+    case FINAL_CLEANING:
+        http_code = 409;
+        return "Refused: the stove is still shutting down (final cleaning) - switch it on once it is off";
+    case UNKNOWN:
+        http_code = 503;
+        return "No answer from the stove (serial link down)";
+    default:   // starting, pellet loading, ignition, working, brazier cleaning, standby
+        http_code = 202;
+        return "Stove already on";
     }
-    http_code = 202;
-    return "Stove already on";
 }
 
 void loxonePowerCmd(bool on, int httpCode);   // loxone.h

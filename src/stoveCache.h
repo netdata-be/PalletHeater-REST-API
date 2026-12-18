@@ -350,7 +350,14 @@ static bool gState()
 static void planDueRare(const char* name);
 static bool gError()
 {
-    bool ok = readKeep(cachedCurrentError, ram, currentErrorAddr);
+    bool ok = readKeep(cachedCurrentErrorRaw, ram, currentErrorAddr);
+    // switched on after an error: the stove still reports it, but it is history (pc::StaleError)
+    static pc::StaleError staleErr;
+    static int staleLogged = 0;
+    cachedCurrentError = staleErr.filter(cachedCurrentErrorRaw, stoveState);
+    if (staleErr.stale && staleErr.stale != staleLogged)
+        LOGI("stove", "switched on after %s: the stove still reports it, not shown any more (a new error or an error state is)", pc::errorCode(staleErr.stale));
+    staleLogged = staleErr.stale;
     static int prevErr = 0;
     static uint32_t errSince = 0;
     if (cachedCurrentError > 0) readKeep(cachedErrorCountdown, ram, 0x30);   // countdown to the alarm
