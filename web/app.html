@@ -3656,8 +3656,8 @@ function renderLcd() {
 
   // ----- remote not heard (contact countdown RAM 0x2E at 0, or the controller feeds the Loxone
   // temperature): what is mirrored here is the stove's last copy, not what a remote shows -----
-  const tpo = state.temperatures || {}, ext = tpo.external || {};
-  if (tpo.room != null && (state.RemoteControlLastSeen == null || state.RemoteControlLastSeen < 0)) {
+  const ext = (state.temperatures || {}).external || {};
+  if (remoteOffline(state)) {
     lcd.classList.add("offline");
     lcd.append(lcdBig("OFFLINE"), el("div", "mid", ext.active ? t("lcdOfflineLox", fmtTemp(ext.toStove, 1)) : t("lcdOffline")));
     return;
@@ -3861,16 +3861,23 @@ function paramName(id, fallback) {
   return PARAM_NAMES[lang][id] || fallback || "#" + id;
 }
 
+// the remote is not heard (contact countdown RAM 0x2E at 0, or the controller feeds the Loxone
+// temperature): what the stove keeps of its screen is old, so it is not shown (LCD OFFLINE, no menu rows)
+function remoteOffline(s) {
+  const tp = (s && s.temperatures) || {};
+  return tp.room != null && (s.RemoteControlLastSeen == null || s.RemoteControlLastSeen < 0);
+}
 function renderRemoteInfo() {
   if (!state) return;
   const menu = remote ? (remote.displayed_menu || remote.diplayed_menu) : null;
-  const rows = [
-    [t("menu"), menu ? (menu === "Main screen" ? t("mainScreen") : menu) : "–"],
-    [t("selParam"), remote && remote.parameterId ? paramName(remote.parameterId, remote.selected_parameter) : t("none")],
-  ];
-  if (remote && remote.parameterId && remote.editValue !== undefined) rows.push([t("remoteValue"), String(remote.editValue), "d"]);
-  rows.push([t("language"), remote ? remote.language : "–"],
-    [t("remoteSeen"), remoteSeenText(state)],
+  const rows = [];
+  if (!remoteOffline(state)) {
+    rows.push([t("menu"), menu ? (menu === "Main screen" ? t("mainScreen") : menu) : "–"],
+      [t("selParam"), remote && remote.parameterId ? paramName(remote.parameterId, remote.selected_parameter) : t("none")]);
+    if (remote && remote.parameterId && remote.editValue !== undefined) rows.push([t("remoteValue"), String(remote.editValue), "d"]);
+    rows.push([t("language"), remote ? remote.language : "–"]);
+  }
+  rows.push([t("remoteSeen"), remoteSeenText(state)],
     [t("wirelessLabel"), { on: t("on"), off: t("off") }[state.wirelessSensor] || t("unknown")]);
   fillDl($("remoteList"), rows);
 }
