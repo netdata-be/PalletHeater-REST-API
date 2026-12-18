@@ -79,6 +79,7 @@
 #include "https.h"      // HTTPS on port 443 in front of the HTTP server, self-signed certificate
 #include "http6.h"      // HTTP over IPv6 on port 80 (the Arduino web server is IPv4 only)
 
+#include "mcp.h"        // MCP server on /mcp: AI assistants read and operate the stove
 #include "telnetMenu.h" // telnet menu on port 23 (IPv4 + IPv6); last: its screens use all modules above
 
 // Serialise all stove bus access: HTTP handlers run on the loop task while the
@@ -152,6 +153,8 @@ static void registerRoutes()
     wm.server->on("/api/burn", authed(withStoveLock(handleRouteBurn)));
     wm.server->on("/api/beep", authed(withStoveLock(handleRouteBeep)));
     wm.server->on("/api/service", authed(withStoveLock(handleRouteService)));
+    wm.server->on("/mcp", authed(handleRouteMcp));   // takes the stove lock itself, only for the tools that need the bus
+    wm.server->on("/api/mcp", authed(handleRouteMcpStatus));
     wm.server->on("/api/setpoint", authed(loxEcho(withStoveLock(handleRouteSetpoint))));
     wm.server->on("/api/timers",     authed(withStoveLock(handleRouteTimers)));
     wm.server->on("/api/timers/pr1", authed(withStoveLock(handleRouteTimer)));

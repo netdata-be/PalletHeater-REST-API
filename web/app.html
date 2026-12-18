@@ -781,6 +781,14 @@ button.mini{padding:1px 8px;font-size:11px;font-weight:550;border-radius:7px;mar
     </form>
   </section>
 
+  <!-- MCP server for AI assistants: GET / POST /api/mcp (firmware mcp.h); hidden on firmware without it -->
+  <section class="card" id="mcpCard" hidden>
+    <h2><span><span data-i="mcpTitle"></span><span data-help="mcp"></span></span><span class="keybtns"><label class="switch"><input type="checkbox" id="mcpToggle"><span></span></label><button id="mcpRefresh" data-i="auditRefresh"></button></span></h2>
+    <dl id="mcpList"></dl>
+    <div class="hypwrap"><table class="hyp" id="mcpClients"></table></div>
+    <details id="mcpCallsBox" style="margin-top:8px"><summary data-i="mcpCalls"></summary><div class="hypwrap"><table class="hyp" id="mcpCallsTable"></table></div></details>
+  </section>
+
   <!-- Audit log: the last writes to the stove (GET /api/audit, firmware liveDebug.h), expert -->
   <section class="card wide x" id="auditCard">
     <h2><span><span data-i="auditTitle"></span><span data-help="audit"></span></span><span class="keybtns"><button id="auditRefresh" data-i="auditRefresh"></button></span></h2>
@@ -1069,8 +1077,9 @@ pelLeft:"Pellets in the hopper", pelLearning:"being measured: refill at the low 
     httpsAlt:"Extra names in the certificate", httpsAltHint:"Next to the hostname, hostname.local and the IP address: other host names or IPv4 addresses you use (max. 8). The certificate is re-issued with the same key: the browser warns once more.",
     httpsAltSaved:"Names saved, certificate re-issued", httpsAltBad:"Not a host name or IPv4 address", httpsAltMax:"At most 8 extra names", httpsAltSaveBtn:"Save names", httpsAltRemove:"Remove",
     bzTitle:"Buzzer (controller)", bzStop:"Silence", bzVolume:"Volume", bzQuiet:"Quiet hours", bzFrom:"From", bzTo:"To", bzQuietAlarms:"Alarm and countdown also in the quiet hours", bzTest:"Test",
-    bzEvButton:"Button press", bzEvBoot:"Start-up", bzEvUpdStart:"Firmware update starts", bzEvUpdFailed:"Firmware update failed", bzEvBtOn:"Bluetooth on (update)", bzEvBtOff:"Bluetooth off", bzEvService:"Service counter reset", bzEvSuccess:"Firmware update done", bzEvReserve:"Pellet reserve", bzEvCountdown:"Error countdown", bzEvAlarm:"Stove alarm / error",
+    bzEvButton:"Button press", bzEvBoot:"Start-up", bzEvUpdStart:"Firmware update starts", bzEvUpdFailed:"Firmware update failed", bzEvBtOn:"Bluetooth on (update)", bzEvBtOff:"Bluetooth off", bzEvService:"Service counter reset", mcpTitle:"MCP (AI assistants)", mcpStatus:"Status", mcpOn:"on", mcpOff:"off", mcpAccess:"Access", mcpRw:"read and operate", mcpRo:"read only", mcpMakeRo:"Read only", mcpMakeRw:"Allow operating", mcpUrl:"Address", mcpCounts:"Calls / writes / errors", mcpConnect:"Claude Code", mcpNoClients:"No client since the controller started.", mcpClient:"Client", mcpSince:"Connected since", mcpLast:"Last seen", mcpCallsN:"Calls", mcpWrites:"writes", mcpLastTool:"Last tool", mcpSt_active:"active", mcpSt_connected:"connected", mcpSt_closed:"closed", mcpAgo:"{0} ago", mcpCalls:"Recent tool calls", mcpNoCalls:"No tool calls yet.", mcpWhen:"Time", mcpTool:"Tool", mcpRes:"Result", mcpOk:"ok", mcpErr:"error", mcpOnToast:"MCP switched on", mcpOffToast:"MCP switched off", mcpRoToast:"MCP: read only", mcpRwToast:"MCP: read and operate", bkNsMcp:"MCP: on / off, read only", bzEvSuccess:"Firmware update done", bzEvReserve:"Pellet reserve", bzEvCountdown:"Error countdown", bzEvAlarm:"Stove alarm / error",
     bzSaved:"Buzzer settings saved", bzOn:"Buzzer on", bzOff:"Buzzer off", bzStopped:"Buzzer silenced", bzPlaying:"Playing: {0}", bzMuted:"Alarm muted until the error clears", bzQuietNow:"Quiet hours now", bzIdle:"Silent",
+    h_mcp:"MCP (Model Context Protocol): AI assistants such as Claude Code or Claude Desktop read the stove and operate it through the controller, on http://<controller>/mcp with the same API key as the API. Tools: state, error memory, events, pellets, timers; operating: power, set point, flame power, room fan, energy saving, timers. No installer functions. Read only leaves the operating tools out. A client gets a session when it connects: active = heard in the last 2 minutes, connected = session open, closed = the client ended it. Sessions and calls are kept in memory until a restart. Writes are also in the action log (expert). Docs: docs/mcp.md.",
     h_buzzer:"The buzzer on the controller board (not the stove's own beep). Each event has its sound; Test plays it (also when the buzzer is off). Button press: a short press of the button on the board; it also silences a sounding alarm. Start-up: at the end of a normal start (not after a crash). Firmware update starts: when the new firmware starts being written. Firmware update done: right before the restart into the new firmware, and again once it is confirmed after the restart. Firmware update failed: the update stopped with an error. Bluetooth on / off: Bluetooth switched on for a firmware update (button 4×, the Device card, without WiFi) and off again. Service counter reset: the hours since the service were set to 0 (Device card, API, telnet). The update and start-up sounds stay silent in the quiet hours. Pellet reserve: when the stove's pellet reserve alarm starts. Error countdown: the stove counts down ~55 s before it acts on an error; a beep every second, faster in the last 10 s. Stove alarm / error: repeats until the error is cleared or silenced. Quiet hours (local time): no sounds, optionally except alarm and countdown. MQTT: <prefix>/set/buzzer (ON / OFF), buzzer_play (a sound), buzzer_stop.",
     h_https:"Encrypted access over https:// on port 443, next to plain HTTP on port 80. The certificate is made on the controller itself (its own ECDSA P-256 key, which never leaves it) for the hostname, hostname.local and the IP address, and is renewed automatically with the same key when one of them changes. It is self-signed: the browser warns the first time. Check that the SHA-256 fingerprint the browser shows is the one here, then accept it; or download the certificate and install it as trusted on your own devices (then no warning). A TLS connection needs ~40 KB of memory: the controller serves one at a time, and refuses it when memory is low (HTTP keeps working).",
     keyOn:"Every API call needs the X-API-Key header", keyOff:"Optional: the API is open on your network", keyCopied:"API key copied", keyNew:"New API key generated",
@@ -1284,8 +1293,9 @@ pelLeft:"Pellets in de bak", pelLearning:"wordt gemeten: vul bij bij het pellet-
     httpsAlt:"Extra namen in het certificaat", httpsAltHint:"Naast de hostnaam, hostnaam.local en het IP-adres: andere hostnamen of IPv4-adressen die je gebruikt (max. 8). Het certificaat wordt opnieuw uitgegeven met dezelfde sleutel: de browser waarschuwt nog één keer.",
     httpsAltSaved:"Namen bewaard, certificaat opnieuw uitgegeven", httpsAltBad:"Geen hostnaam of IPv4-adres", httpsAltMax:"Maximaal 8 extra namen", httpsAltSaveBtn:"Namen bewaren", httpsAltRemove:"Verwijder",
     bzTitle:"Zoemer (controller)", bzStop:"Stil", bzVolume:"Volume", bzQuiet:"Stille uren", bzFrom:"Van", bzTo:"Tot", bzQuietAlarms:"Alarm en aftelling ook tijdens de stille uren", bzTest:"Test",
-    bzEvButton:"Druk op de knop", bzEvBoot:"Opstarten", bzEvUpdStart:"Firmware-update start", bzEvUpdFailed:"Firmware-update mislukt", bzEvBtOn:"Bluetooth aan (update)", bzEvBtOff:"Bluetooth uit", bzEvService:"Onderhoudsteller op nul", bzEvSuccess:"Firmware-update klaar", bzEvReserve:"Pelletreserve", bzEvCountdown:"Aftelling bij een fout", bzEvAlarm:"Alarm / fout kachel",
+    bzEvButton:"Druk op de knop", bzEvBoot:"Opstarten", bzEvUpdStart:"Firmware-update start", bzEvUpdFailed:"Firmware-update mislukt", bzEvBtOn:"Bluetooth aan (update)", bzEvBtOff:"Bluetooth uit", bzEvService:"Onderhoudsteller op nul", mcpTitle:"MCP (AI-assistenten)", mcpStatus:"Status", mcpOn:"aan", mcpOff:"uit", mcpAccess:"Toegang", mcpRw:"lezen en bedienen", mcpRo:"alleen lezen", mcpMakeRo:"Alleen lezen", mcpMakeRw:"Bedienen toestaan", mcpUrl:"Adres", mcpCounts:"Aanroepen / schrijven / fouten", mcpConnect:"Claude Code", mcpNoClients:"Nog geen client sinds de controller startte.", mcpClient:"Client", mcpSince:"Verbonden sinds", mcpLast:"Laatst gezien", mcpCallsN:"Aanroepen", mcpWrites:"schrijfacties", mcpLastTool:"Laatste tool", mcpSt_active:"actief", mcpSt_connected:"verbonden", mcpSt_closed:"afgesloten", mcpAgo:"{0} geleden", mcpCalls:"Recente aanroepen", mcpNoCalls:"Nog geen aanroepen.", mcpWhen:"Tijd", mcpTool:"Tool", mcpRes:"Resultaat", mcpOk:"ok", mcpErr:"fout", mcpOnToast:"MCP aangezet", mcpOffToast:"MCP uitgezet", mcpRoToast:"MCP: alleen lezen", mcpRwToast:"MCP: lezen en bedienen", bkNsMcp:"MCP: aan / uit, alleen lezen", bzEvSuccess:"Firmware-update klaar", bzEvReserve:"Pelletreserve", bzEvCountdown:"Aftelling bij een fout", bzEvAlarm:"Alarm / fout kachel",
     bzSaved:"Zoemerinstellingen bewaard", bzOn:"Zoemer aan", bzOff:"Zoemer uit", bzStopped:"Zoemer stilgezet", bzPlaying:"Speelt: {0}", bzMuted:"Alarm stilgezet tot de fout weg is", bzQuietNow:"Nu stille uren", bzIdle:"Stil",
+    h_mcp:"MCP (Model Context Protocol): AI-assistenten zoals Claude Code of Claude Desktop lezen en bedienen de kachel via de controller, op http://<controller>/mcp met dezelfde API-key als de API. Tools: toestand, foutgeheugen, gebeurtenissen, pellets, timers; bedienen: aan / uit, setpoint, vlamvermogen, ventilator, energiebesparing, timers. Geen installateursfuncties. Alleen lezen laat de bedieningstools weg. Een client krijgt een sessie als hij verbindt: actief = gehoord in de laatste 2 minuten, verbonden = sessie open, afgesloten = de client sloot ze. Sessies en aanroepen blijven in het geheugen tot een herstart. Schrijfacties staan ook in het actielog (expert). Documentatie: docs/mcp.md.",
     h_buzzer:"De zoemer op de controllerprint (niet de zoemer van de kachel zelf). Elke gebeurtenis heeft haar geluid; Test speelt het af (ook als de zoemer uit staat). Druk op de knop: kort drukken op de knop van de print; dat zet ook een alarm stil. Opstarten: aan het einde van een gewone start (niet na een crash). Firmware-update start: als de nieuwe firmware geschreven begint te worden. Firmware-update klaar: vlak voor de herstart naar de nieuwe firmware, en opnieuw als die na de herstart bevestigd is. Firmware-update mislukt: de update stopte met een fout. Bluetooth aan / uit: Bluetooth gaat aan voor een firmware-update (4× op de knop, de Toestel-kaart, zonder WiFi) en weer uit. Onderhoudsteller op nul: de uren sinds het onderhoud zijn op 0 gezet (Toestel-kaart, API, telnet). De update- en opstartgeluiden zwijgen tijdens de stille uren. Pelletreserve: als het pelletreserve-alarm van de kachel begint. Aftelling bij een fout: de kachel telt ~55 s af voor ze op een fout reageert; elke seconde een piep, sneller in de laatste 10 s. Alarm / fout kachel: herhaalt tot de fout weg is of stilgezet wordt. Stille uren (lokale tijd): geen geluid, eventueel behalve alarm en aftelling. MQTT: <prefix>/set/buzzer (ON / OFF), buzzer_play (een geluid), buzzer_stop.",
     h_https:"Versleutelde toegang via https:// op poort 443, naast gewone HTTP op poort 80. Het certificaat wordt op de controller zelf gemaakt (een eigen ECDSA P-256-sleutel die het toestel nooit verlaat) voor de hostnaam, hostnaam.local en het IP-adres, en automatisch vernieuwd met dezelfde sleutel als een van die drie verandert. Het is zelfondertekend: de browser waarschuwt de eerste keer. Kijk of de SHA-256-vingerafdruk die de browser toont dezelfde is als hier en aanvaard hem dan; of download het certificaat en installeer het als vertrouwd op je eigen toestellen (dan geen waarschuwing). Een TLS-verbinding vraagt ~40 KB geheugen: de controller bedient er één tegelijk en weigert ze als het geheugen krap is (HTTP blijft werken).",
     keyOn:"Elke API-aanroep heeft de header X-API-Key nodig", keyOff:"Optioneel: de API is open op je netwerk", keyCopied:"API-key gekopieerd", keyNew:"Nieuwe API-key aangemaakt",
@@ -1598,7 +1608,7 @@ function helpBtn(key) {
     ev.stopPropagation();
     if (popOwner === b) { hidePop(); return; }
     hidePop();
-    pop.textContent = t(key); if (!["h_par", "h_mqtt", "h_loxone", "h_audit", "h_wifi", "h_ghUpdate", "h_https", "h_buzzer"].includes(key)) pop.appendChild(el("span", "src", t("manualRef")));   // these texts are not from the manual
+    pop.textContent = t(key); if (!["h_par", "h_mqtt", "h_loxone", "h_audit", "h_wifi", "h_ghUpdate", "h_https", "h_buzzer", "h_mcp"].includes(key)) pop.appendChild(el("span", "src", t("manualRef")));   // these texts are not from the manual
     pop.style.display = "block";
     const r = b.getBoundingClientRect(), w = Math.min(340, window.innerWidth - 24);
     pop.style.maxWidth = w + "px";
@@ -2557,7 +2567,7 @@ async function bkFetch(path, opts = {}) {
   return d;
 }
 // NVS namespaces and SPIFFS files: a label per restore item; unknown ones get their own name
-const BK_NS = { net: "bkNsNet", auth: "bkNsAuth", https: "bkNsHttps", telnet: "bkNsTelnet", mqtt: "bkNsMqtt", loxone: "bkNsLoxone", push: "bkNsPush", leds: "bkNsLeds",
+const BK_NS = { net: "bkNsNet", auth: "bkNsAuth", https: "bkNsHttps", telnet: "bkNsTelnet", mqtt: "bkNsMqtt", loxone: "bkNsLoxone", push: "bkNsPush", leds: "bkNsLeds", mcp: "bkNsMcp",
   buzzer: "bkNsBuzzer", pellet: "bkNsPellet", pelcost: "bkNsPelcost", plan: "bkNsPlan", log: "bkNsLog", fwupd: "bkNsFwupd" };
 const BK_FILES = [["hist", "bkFHist", ["/hist_a.bin", "/hist_b.bin"]], ["histweek", "bkFHistWeek", ["/hist_week.bin"]], ["events", "bkFEvents", ["/events.bin"]],
   ["pelletdays", "bkFPelletDays", ["/pellet_days.bin"]], ["loxcache", "bkFLoxCache", ["/loxctl.txt", "/loxrooms.json", "/loxctl.json"]]];
@@ -2984,6 +2994,54 @@ async function loadAudit() {
   renderAudit();
 }
 $("auditRefresh").onclick = loadAudit;
+
+// ---------- MCP server (firmware mcp.h): status, clients, recent calls ----------
+let mcp = null;
+function renderMcp() {
+  $("mcpCard").hidden = !mcp; if (!mcp) return;
+  const tg = $("mcpToggle"); tg.checked = !!mcp.enabled; tg.setAttribute("aria-label", t("mcpTitle"));
+  const url = location.protocol + "//" + location.host + (mcp.path || "/mcp");
+  const access = el("span", "", t(mcp.readOnly ? "mcpRo" : "mcpRw"));
+  const b = el("button", "mini", t(mcp.readOnly ? "mcpMakeRw" : "mcpMakeRo")); b.type = "button";
+  b.onclick = () => mcpSet({ readOnly: !mcp.readOnly }, t(mcp.readOnly ? "mcpRwToast" : "mcpRoToast")); access.appendChild(b);
+  const tot = mcp.totals || {};
+  const cmd = "claude mcp add --transport http openpelletbridge " + url + (storedKey() ? ' --header "Authorization: Bearer <key>"' : "");
+  fillDl($("mcpList"), [
+    [t("mcpStatus"), pill(t(mcp.enabled ? "mcpOn" : "mcpOff"), mcp.enabled ? "ok" : "")],
+    [t("mcpAccess"), access],
+    [t("mcpUrl"), url],
+    [t("mcpCounts"), (tot.calls ?? 0) + " / " + (tot.writes ?? 0) + " / " + (tot.errors ?? 0)],
+    [t("mcpConnect"), (() => { const c = el("code", "", cmd); c.style.wordBreak = "break-all"; return c; })(), true],
+  ]);
+  const loc = lang === "nl" ? "nl-BE" : "en-GB";
+  const fmtT = sec => { const d = new Date(sec * 1000); return d.toLocaleDateString(loc, { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString(loc); };
+  const tb = $("mcpClients"); tb.innerHTML = "";
+  const cl = mcp.clients || [];
+  if (!cl.length) { const tr = el("tr"); const td = el("td", "muted", t("mcpNoClients")); tr.appendChild(td); tb.appendChild(tr); }
+  else {
+    const hr = el("tr"); for (const k of ["mcpClient", "mcpStatus", "mcpSince", "mcpLast", "mcpCallsN", "mcpLastTool"]) hr.appendChild(el("th", "", t(k))); tb.appendChild(hr);
+    for (const c of cl.slice().sort((a, b) => a.lastSeenSecondsAgo - b.lastSeenSecondsAgo)) {
+      const tr = el("tr");
+      const who = el("td", "", (c.name || "?") + (c.version ? " " + c.version : "")); who.append(el("br"), el("small", "muted", c.ip + (c.protocol ? " · " + c.protocol : "")));
+      const st = el("td"); st.appendChild(pill(t("mcpSt_" + c.state), c.state === "active" ? "ok" : ""));
+      tr.append(who, st, el("td", "", c.since ? fmtT(c.since) : "–"), el("td", "", t("mcpAgo", fmtDur(c.lastSeenSecondsAgo))),
+        el("td", "", c.calls + (c.writes ? " (" + c.writes + " " + t("mcpWrites") + ")" : "") + (c.errors ? " · " + c.errors + " " + t("mcpErr") : "")), el("td", "", c.lastTool || "–"));
+      tb.appendChild(tr);
+    }
+  }
+  const ct = $("mcpCallsTable"); ct.innerHTML = "";
+  const calls = mcp.calls || [];
+  if (!calls.length) { const tr = el("tr"); tr.appendChild(el("td", "muted", t("mcpNoCalls"))); ct.appendChild(tr); return; }
+  const hr = el("tr"); for (const k of ["mcpWhen", "mcpClient", "mcpTool", "mcpRes"]) hr.appendChild(el("th", "", t(k))); ct.appendChild(hr);
+  for (const e of calls) {
+    const tr = el("tr"); const r = el("td"); r.appendChild(pill(t(e.ok ? "mcpOk" : "mcpErr"), e.ok ? "ok" : "err")); r.append(" " + e.ms + " ms");
+    tr.append(el("td", "", e.t > 1700000000 ? fmtT(e.t) : "–"), el("td", "", e.client), el("td", "", e.tool), r); ct.appendChild(tr);
+  }
+}
+async function loadMcp() { try { mcp = (await api("GET", "/api/mcp")).data; } catch (_) { mcp = null; } renderMcp(); }
+async function mcpSet(p, label) { try { mcp = await write(label, "POST", "/api/mcp", p); } catch (_) {} renderMcp(); }
+$("mcpToggle").onchange = e => mcpSet({ enabled: e.target.checked }, t(e.target.checked ? "mcpOnToast" : "mcpOffToast"));
+$("mcpRefresh").onclick = loadMcp;
 
 // ---------- Buzzer (S3 board; the DevKit answers 404 and the card stays hidden) ----------
 let bz = null;
@@ -4407,7 +4465,7 @@ $("debugBtn").onclick = () => {
 // except the device card (restart / firmware upload still work) is grey.
 // The controller's own cards stay usable without a stove. A card grey because of the stove
 // folds to its title and moves to the end (a card without a title, the overview, only greys).
-const OWN_CARDS = ["devCard", "ledCard", "wifiCard", "mqttCard", "bzCard", "loxCard", "auditCard"];
+const OWN_CARDS = ["devCard", "ledCard", "wifiCard", "mqttCard", "bzCard", "loxCard", "mcpCard", "auditCard"];
 function applyReach() {
   const noStove = !!state && state.stoveState && state.stoveState.stoveState === -1;
   document.querySelectorAll("main > section.card").forEach(c => {
@@ -5176,8 +5234,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { po
 
 applyStatic(); applyExpert(); renderTimers();
 // Read the remote first so the page starts in the right language
-pollRemote().finally(() => poll().then(() => { loadTimers(); loadHistory(); loadBt(); loadSecurity(); loadPush(); loadLeds(); loadMqtt(); loadLox(); loadAudit(); loadWifi(); loadFw(); loadParams(); loadPelDbg(); loadUse(); loadBuzzer(); }));
-setInterval(() => { if (!document.hidden && !offline) { loadMqtt(); if ($("loxForm").hidden) loadLox(); loadAudit(); loadWifi(); if (!fwInfo || !["checking", "downloading", "restarting"].includes(fwInfo.state)) loadFw(); } }, 30000);
+pollRemote().finally(() => poll().then(() => { loadTimers(); loadHistory(); loadBt(); loadSecurity(); loadPush(); loadLeds(); loadMqtt(); loadLox(); loadAudit(); loadWifi(); loadFw(); loadParams(); loadPelDbg(); loadUse(); loadBuzzer(); loadMcp(); }));
+setInterval(() => { if (!document.hidden && !offline) { loadMqtt(); if ($("loxForm").hidden) loadLox(); loadAudit(); loadMcp(); loadWifi(); if (!fwInfo || !["checking", "downloading", "restarting"].includes(fwInfo.state)) loadFw(); } }, 30000);
 </script>
 </body>
 </html>

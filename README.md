@@ -9,6 +9,7 @@ ESP32 firmware that connects to the serial bus of a Micronova based pellet stove
 - a **web app** on `/` to monitor and control the stove from any browser,
 - an **HTTP REST API** ([docs/api.md](docs/api.md)),
 - a firmware update over **Bluetooth LE** (see [BLE_API.md](BLE_API.md); OpenPelletBridge board only, on demand: the DevKit firmware is built without Bluetooth, it no longer fits the DevKit's app slot),
+- an **MCP server** on `/mcp`, so AI assistants (Claude Code, Claude Desktop, …) can read and operate the stove ([docs/mcp.md](docs/mcp.md)),
 - **Prometheus metrics** on `/metrics`,
 - a **telnet** debug menu on port 23 (IPv4 and IPv6): status, control, timers, pellets, errors, network, firmware update, live log.
 
@@ -21,6 +22,7 @@ The full OpenAPI 3 specification is in [docs/openapi.json](docs/openapi.json). T
 | [docs/handleiding.md](docs/handleiding.md) | Handleiding voor gebruikers (Nederlands) |
 | [docs/api.md](docs/api.md) | REST API: conventions, authentication, every endpoint, stove states and error codes |
 | [docs/mqtt.md](docs/mqtt.md) | MQTT and Home Assistant, metrics, Bluetooth, telnet |
+| [docs/mcp.md](docs/mcp.md) | MCP server for AI assistants: tools, connecting Claude Code / Claude Desktop |
 | [docs/loxone.md](docs/loxone.md) | Loxone: HTTP input with a line of numbers, pushes to the Miniserver (`/jdev/sps/io`), states and error ids |
 | [docs/debugging.md](docs/debugging.md) | Serial link, live debugging, restart reason, core dump, firmware updates |
 | [docs/development.md](docs/development.md) | Building and uploading, partitions, CI and releases, unit tests, source layout |
@@ -110,6 +112,7 @@ Hold the reset button for 5 seconds to wipe the WiFi settings and restart the ca
 - **Clock:** sync the stove clock to NTP or to the browser time.
 - **Expert / Debug:** two toggles in the header (remembered per browser). *Expert* shows technical details: wireless sensor setting, fume fan, auger, brazier cleaning countdown, controller firmware / build / uptime, firmware upload, API / metrics links and the history table. *Debug* shows research and diagnostics: raw registers (room fan power RAM 0x0A, pellet reserve sensor / counter, raw remote edit value), serial errors and retries, the telnet switch and the EEPROM presets per power level (auger, fume fan). What is not verified yet is in [docs/discovered-values.md](docs/discovered-values.md).
 - **Network and MQTT:** a *Network (WiFi)* card (network, signal, IP address, gateway, hostname; DHCP or static IP and hostname can be changed), an *MQTT* card (connection status, broker, topic prefix, discovery; settings) and a *Loxone* card (Miniserver push, see [Loxone](docs/loxone.md)). A small page with links is on `/device`.
+- **MCP:** a card *MCP (AI assistants)*: on / off, read only, the address and the `claude mcp add` command, the connected clients (name, IP, since, last seen, calls) and the recent tool calls, see [docs/mcp.md](docs/mcp.md).
 - **Unreachable:** when the controller does not answer every card is greyed out and disabled; when only the stove does not answer (state −1) every card except *Device* is.
 - **Language:** Dutch when the remote control language is NLD, otherwise English; `/app?lang=nl` / `/app?lang=en` overrides it.
 

@@ -110,6 +110,8 @@ scrape_configs:
 | `GET` `POST` | [`/api/firmware`](debugging.md#apifirmware) | Check GitHub for a new firmware release and install it |
 | `GET` | [`/update`](debugging.md#apifirmware) | Status page of an install from GitHub (`?to=<tag>&lang=nl\|en`), public |
 | `GET` | [`/metrics`](#get-metrics) | Prometheus metrics |
+| `POST` `DELETE` | [`/mcp`](mcp.md) | MCP server (JSON-RPC) for AI assistants |
+| `GET` `POST` | [`/api/mcp`](mcp.md#settings-and-status-apimcp) | MCP: on / off, read only, connected clients, recent tool calls |
 | `GET` | [`/`](../README.md#web-app) | Web app (also on `/app`) |
 | `GET` | `/device` | Small fallback page (IP, SSID, RSSI, uptime, links) |
 | `GET` | `/restart` | Reboot the ESP32 |

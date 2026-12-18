@@ -7,13 +7,12 @@
 void pelletsJson(JsonObject o, bool detail);   // pellets.h
 static void boardStateJson(JsonObject root, JsonObject ctrl); static void boardWarnings(JsonArray w);   // boardInfo.h
 
-void getStatus()
+// The /api/state document; also the MCP tool get_state (mcp.h). Needs a 5120 byte document
+// (grew with serial.selfTest (busSelfTest.h), roomFan, pelletReserve, controller, pellets,
+// PELLETS error (3584 overflowed 20/11/2026), board features / power).
+static const size_t STATUS_JSON_SIZE = 5120;
+static void statusJson(DynamicJsonDocument& json)
 {
-    if (wm.server->method() == HTTP_GET)
-    {
-    //telnet.println("Get status called");
-
-    DynamicJsonDocument json(5120);   // grew with serial.selfTest (busSelfTest.h),  roomFan, pelletReserve, controller, pellets, PELLETS error (3584 overflowed 20/11/2026), board features / power
     json.clear();
     // Values never read from the stove since the start are null (not the firmware's
     // initial 0). Once read, the last known value stays; dataAge says how old it is.
@@ -230,18 +229,22 @@ void getStatus()
     obj_ctrl["crashCount"]  = diagCrashes;          // starts after a crash, watchdog or brown-out
 
 #undef KNOWN
+    if (json.overflowed()) LOGE("http", "getStatus: JSON document too small");
+}
+
+void getStatus()
+{
+    if (wm.server->method() != HTTP_GET) { wm.server->send(405); return; }
+    DynamicJsonDocument json(STATUS_JSON_SIZE);
     if (json.capacity() == 0) {   // the 4 KB document could not be allocated (fragmented heap)
         static uint32_t lastLog = 0;
         if (!lastLog || millis() - lastLog > 60000) { lastLog = millis(); LOGW("http", "getStatus: not enough memory (largest block %u bytes)", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)); }
         wm.server->send(503, "application/json; charset=utf-8", "{\"error\":\"not enough memory, try again\"}");
         return;
     }
-    if (json.overflowed()) LOGE("http", "getStatus: JSON document too small");
+    statusJson(json);
     String out;
     out.reserve(measureJson(json) + 1);
     serializeJson(json, out);
     httpSendLarge(200, "application/json; charset=utf-8", (const uint8_t*)out.c_str(), out.length());
-    } else{
-        wm.server->send(405);
-    }
 }

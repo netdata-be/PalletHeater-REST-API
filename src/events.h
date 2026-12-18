@@ -265,6 +265,34 @@ static void evtStore(const StateEvent& e)
     evtFileCount++;
 }
 
+// One event as JSON (with a leading comma unless first); /api/events and the MCP tool get_events
+static void eventJsonRow(const StateEvent& e, bool first, char* row, size_t n)
+{
+    char from[6];
+    if (e.kind == EVT_PELLET) {
+        if (e.from < 0) strcpy(from, "null"); else snprintf(from, sizeof(from), "%d", e.from);
+        snprintf(row, n, "%s{\"t\":%lu,\"type\":\"pellet\",\"register\":\"0x%02X\",\"from\":%s,\"to\":%d}",
+                 first ? "" : ",", (unsigned long)e.t, e.code, from, e.to);
+    } else if (e.kind == EVT_LINK) {
+        snprintf(row, n, "%s{\"t\":%lu,\"type\":\"link\",\"up\":%s}", first ? "" : ",", (unsigned long)e.t, e.to ? "true" : "false");
+    } else if (e.kind == EVT_SOURCE) {
+        snprintf(row, n, "%s{\"t\":%lu,\"type\":\"source\",\"from\":\"%s\",\"to\":\"%s\",\"room\":%.1f}", first ? "" : ",",
+                 (unsigned long)e.t, pc::roomSourceName(e.from), pc::roomSourceName(e.to), e.code / 2.0);
+#if BOARD_HAS_POWER_SENSE
+    } else if (e.kind == EVT_POWER) {
+        snprintf(row, n, "%s{\"t\":%lu,\"type\":\"power\",\"from\":\"%s\",\"to\":\"%s\"}", first ? "" : ",",
+                 (unsigned long)e.t, e.from == 2 ? "usb" : "stove", e.to == 2 ? "usb" : "stove");
+#endif
+    } else if (e.kind == EVT_ERROR) {
+        if (e.code == 0) snprintf(row, n, "%s{\"t\":%lu,\"type\":\"error\",\"id\":0,\"error\":null}", first ? "" : ",", (unsigned long)e.t);
+        else snprintf(row, n, "%s{\"t\":%lu,\"type\":\"error\",\"id\":%u,\"error\":\"%s\"}", first ? "" : ",",
+                      (unsigned long)e.t, e.code, getErrorCode(e.code).c_str());
+    } else {
+        if (e.from < 0) strcpy(from, "null"); else snprintf(from, sizeof(from), "%d", e.from);
+        snprintf(row, n, "%s{\"t\":%lu,\"type\":\"state\",\"from\":%s,\"to\":%d}", first ? "" : ",", (unsigned long)e.t, from, e.to);
+    }
+}
+
 // GET /api/events[?hours=1..720] -> { events: [ {t, type:"state", from, to} | {t, type:"error", id, error}, ... ] } (oldest first)
 // type "power" (board with power sense): {t, type:"power", from:"stove"|"usb", to}
 void handleRouteEvents()
@@ -284,29 +312,8 @@ void handleRouteEvents()
     for (int i = 0; i < evtCount; i++) {
         const StateEvent& e = evts[(start + i) % EVT_SIZE];
         if (e.t < since) continue;
-        char row[96], from[6];
-        if (e.kind == EVT_PELLET) {
-            if (e.from < 0) strcpy(from, "null"); else snprintf(from, sizeof(from), "%d", e.from);
-            snprintf(row, sizeof(row), "%s{\"t\":%lu,\"type\":\"pellet\",\"register\":\"0x%02X\",\"from\":%s,\"to\":%d}",
-                     first ? "" : ",", (unsigned long)e.t, e.code, from, e.to);
-        } else if (e.kind == EVT_LINK) {
-            snprintf(row, sizeof(row), "%s{\"t\":%lu,\"type\":\"link\",\"up\":%s}", first ? "" : ",", (unsigned long)e.t, e.to ? "true" : "false");
-        } else if (e.kind == EVT_SOURCE) {
-            snprintf(row, sizeof(row), "%s{\"t\":%lu,\"type\":\"source\",\"from\":\"%s\",\"to\":\"%s\",\"room\":%.1f}", first ? "" : ",",
-                     (unsigned long)e.t, pc::roomSourceName(e.from), pc::roomSourceName(e.to), e.code / 2.0);
-#if BOARD_HAS_POWER_SENSE
-        } else if (e.kind == EVT_POWER) {
-            snprintf(row, sizeof(row), "%s{\"t\":%lu,\"type\":\"power\",\"from\":\"%s\",\"to\":\"%s\"}", first ? "" : ",",
-                     (unsigned long)e.t, e.from == 2 ? "usb" : "stove", e.to == 2 ? "usb" : "stove");
-#endif
-        } else if (e.kind == EVT_ERROR) {
-            if (e.code == 0) snprintf(row, sizeof(row), "%s{\"t\":%lu,\"type\":\"error\",\"id\":0,\"error\":null}", first ? "" : ",", (unsigned long)e.t);
-            else snprintf(row, sizeof(row), "%s{\"t\":%lu,\"type\":\"error\",\"id\":%u,\"error\":\"%s\"}", first ? "" : ",",
-                          (unsigned long)e.t, e.code, getErrorCode(e.code).c_str());
-        } else {
-            if (e.from < 0) strcpy(from, "null"); else snprintf(from, sizeof(from), "%d", e.from);
-            snprintf(row, sizeof(row), "%s{\"t\":%lu,\"type\":\"state\",\"from\":%s,\"to\":%d}", first ? "" : ",", (unsigned long)e.t, from, e.to);
-        }
+        char row[96];
+        eventJsonRow(e, first, row, sizeof(row));
         out += row; first = false;
         if (out.length() > 1500) httpSendChunk(out);
     }

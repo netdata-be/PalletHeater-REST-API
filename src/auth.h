@@ -92,8 +92,9 @@ void authCollectHeaders()
     // Accept-Encoding: the web app and spec are only served gzipped (routesBasic.h)
     // If-None-Match: ETag of the web app, spec and icons (routesBasic.h): 304 instead of the file
     // X-Source: "loxone" on commands from a Loxone virtual output: not pushed back (loxone.h)
-    static const char* keys[] = { "X-API-Key", "Authorization", "Content-Type", "Accept-Encoding", "If-None-Match", "X-Source" };
-    wm.server->collectHeaders(keys, 6);
+    // Origin: /mcp refuses browser pages of other sites; Mcp-Session-Id: which MCP client (mcp.h)
+    static const char* keys[] = { "X-API-Key", "Authorization", "Content-Type", "Accept-Encoding", "If-None-Match", "X-Source", "Origin", "Mcp-Session-Id" };
+    wm.server->collectHeaders(keys, 8);
 }
 
 static bool constantTimeEquals(const String& a, const String& b)
